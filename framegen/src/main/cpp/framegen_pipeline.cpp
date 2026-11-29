@@ -1956,6 +1956,9 @@ void setTuningConfig(int32_t internalWidth,
 void setOutputWindow(ANativeWindow* nativeWindow) {
     std::lock_guard<std::mutex> lock(g_contextMutex);
     if (g_outputWindow == nativeWindow) {
+        // JNI passes a newly acquired reference on every call, even for the same Surface.
+        // Keep the reference already owned by g_outputWindow and release only the incoming one.
+        if (nativeWindow != nullptr) ANativeWindow_release(nativeWindow);
         return;
     }
     stopPresenterThread();

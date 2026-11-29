@@ -31,19 +31,20 @@ class KeyboardInputHandler(private val game: Game) {
     private var hasShownEscHint = false
 
     private val pressedKeys = HashSet<Int>()
+    private data class PhysicalButton(val deviceId: Int, val keyCode: Int)
     private data class ForwardedKey(val translated: Short, val flags: Byte)
-    private val forwardedKeys = LinkedHashMap<Int, ForwardedKey>()
+    private data class ForwardedPress(val downTime: Long, val key: ForwardedKey)
+    private val forwardedKeys = LinkedHashMap<PhysicalButton, ForwardedPress>()
     // Several physical/custom presses can hold the same host key. Preserve its first DOWN.
     private val forwardedHostKeys = LinkedHashMap<Short, ForwardedKey>()
     private val handler = Handler(Looper.getMainLooper())
-    private data class CustomButton(val deviceId: Int, val keyCode: Int)
     private enum class CustomKind { PENDING_ESCAPE, ESCAPE, ESCAPE_TAP, COMBO_ESCAPE, FUNCTION, MENU }
     private data class CustomPress(
         val downTime: Long, var kind: CustomKind, var forwarded: ForwardedKey? = null,
         var pending: Runnable? = null,
     )
-    private val customPresses = LinkedHashMap<CustomButton, CustomPress>()
-    private val customPressTails = HashMap<CustomButton, Long>()
+    private val customPresses = LinkedHashMap<PhysicalButton, CustomPress>()
+    private val customPressTails = HashMap<PhysicalButton, Long>()
 
     private val toggleGrab = Runnable { game.setInputGrabState(!game.grabbedInput) }
 
@@ -157,15 +158,30 @@ class KeyboardInputHandler(private val game: Game) {
         modifierFlags = 0
     }
 
-    private fun sendKeyDown(trackingKey: Int, translated: Short, modifier: Byte, flags: Byte) {
+    private fun sendKeyDown(event: KeyEvent, translated: Short, modifier: Byte, flags: Byte) {
         val key = ForwardedKey(translated, flags)
-        forwardedKeys[trackingKey] = key
+        forwardedKeys[PhysicalButton(event.deviceId, event.keyCode)] = ForwardedPress(event.downTime, key)
         forwardHostDown(key, modifier)
     }
 
-    private fun sendTrackedKeyUp(trackingKey: Int, translated: Short, modifier: Byte, flags: Byte) {
-        val key = forwardedKeys.remove(trackingKey) ?: ForwardedKey(translated, flags)
-        releaseHostIfUnheld(key.translated, modifier)
+    private fun sendTrackedKeyUp(event: KeyEvent, modifier: Byte) {
+        val button = PhysicalButton(event.deviceId, event.keyCode)
+        val press = forwardedKeys[button] ?: return
+        // The UP belongs to its original DOWN, even after a newer press or layout change.
+        if (press.downTime != event.downTime) return
+        forwardedKeys.remove(button)
+        releaseHostIfUnheld(press.key.translated, modifier)
+    }
+
+    private fun replaceForwardedPress(event: KeyEvent): Boolean {
+        val button = PhysicalButton(event.deviceId, event.keyCode)
+        val previous = forwardedKeys[button] ?: return false
+        if (event.downTime <= previous.downTime || event.repeatCount > 0) return true
+        // A fresh physical DOWN proves the prior UP was lost. Retire that mapping
+        // before deciding whether this press is ordinary input or an ESC shortcut.
+        forwardedKeys.remove(button)
+        releaseHostIfUnheld(previous.key.translated, getModifierState(event))
+        return false
     }
 
     private fun forwardHostDown(key: ForwardedKey, modifier: Byte) {
@@ -175,7 +191,7 @@ class KeyboardInputHandler(private val game: Game) {
     }
 
     private fun releaseHostIfUnheld(translated: Short, modifier: Byte) {
-        if (forwardedKeys.values.any { it.translated == translated } ||
+        if (forwardedKeys.values.any { it.key.translated == translated } ||
             customPresses.values.any { it.forwarded?.translated == translated }) return
         val key = forwardedHostKeys.remove(translated) ?: return
         game.conn?.sendKeyboardInput(key.translated, KeyboardPacket.KEY_UP, modifier, key.flags)
@@ -193,24 +209,24 @@ class KeyboardInputHandler(private val game: Game) {
         releaseHostIfUnheld(key.translated, 0.toByte())
     }
 
-    private fun cancelCustomPress(button: CustomButton, press: CustomPress) {
+    private fun cancelCustomPress(button: PhysicalButton, press: CustomPress) {
         press.pending?.let(handler::removeCallbacks)
         releaseCustomForwarded(press)
         customPresses.remove(button)
         rememberCustomTail(button, press.downTime)
     }
 
-    private fun rememberCustomTail(button: CustomButton, downTime: Long) {
+    private fun rememberCustomTail(button: PhysicalButton, downTime: Long) {
         customPressTails[button] = maxOf(customPressTails[button] ?: Long.MIN_VALUE, downTime)
     }
 
-    private fun isCustomTail(button: CustomButton, downTime: Long): Boolean {
+    private fun isCustomTail(button: PhysicalButton, downTime: Long): Boolean {
         return customPressTails[button]?.let { downTime <= it } == true
     }
 
     /** The physical DOWN owns its mapping even after ESC, focus, or settings change. */
     private fun handleCustomKeyDown(event: KeyEvent): Boolean {
-        val button = CustomButton(event.deviceId, event.keyCode)
+        val button = PhysicalButton(event.deviceId, event.keyCode)
         if (isCustomTail(button, event.downTime)) return true
         customPresses[button]?.let { previous ->
             if (previous.downTime == event.downTime || event.repeatCount > 0) return true
@@ -231,7 +247,7 @@ class KeyboardInputHandler(private val game: Game) {
             handler.postDelayed(pending, 200)
             return true
         }
-        val escape = customPresses[CustomButton(event.deviceId, KeyEvent.KEYCODE_ESCAPE)]
+        val escape = customPresses[PhysicalButton(event.deviceId, KeyEvent.KEYCODE_ESCAPE)]
             ?.takeIf { it.kind == CustomKind.PENDING_ESCAPE } ?: return false
         if (event.isCanceled || event.repeatCount > 0) return true
         escape.pending?.let(handler::removeCallbacks)
@@ -256,11 +272,11 @@ class KeyboardInputHandler(private val game: Game) {
     }
 
     private fun handleCustomKeyUp(event: KeyEvent, cancel: Boolean = event.isCanceled): Boolean {
-        val button = CustomButton(event.deviceId, event.keyCode)
+        val button = PhysicalButton(event.deviceId, event.keyCode)
         if (isCustomTail(button, event.downTime)) return true
         val press = customPresses[button]
             ?: return game.prefConfig.enableCustomKeyMap && event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
-                !forwardedKeys.containsKey(KeyEvent.KEYCODE_ESCAPE)
+                !forwardedKeys.containsKey(button)
         // A late UP must not release a newer press of the same physical key.
         if (press.downTime != event.downTime) return true
         press.pending?.let(handler::removeCallbacks)
@@ -311,6 +327,7 @@ class KeyboardInputHandler(private val game: Game) {
         // Custom ESC shortcuts keep the physical press's selected host mapping through UP.
         val keyCode = event.keyCode
         pressedKeys.add(keyCode)
+        if (replaceForwardedPress(event)) return true
         if (handleCustomKeyDown(event)) return true
 
         // Pass-through virtual navigation keys
@@ -374,7 +391,7 @@ class KeyboardInputHandler(private val game: Game) {
             }
 
             sendKeyDown(
-                event.keyCode, translated, getModifierState(event),
+                event, translated, getModifierState(event),
                 if (keyboardTranslator.hasNormalizedMapping(event.keyCode, event.deviceId)) 0 else MoonBridge.SS_KBE_FLAG_NON_NORMALIZED
             )
         }
@@ -384,6 +401,8 @@ class KeyboardInputHandler(private val game: Game) {
 
     fun handleKeyUp(event: KeyEvent): Boolean {
         if (accessibilityOwnsWindowCopy(event)) return true
+        val forwarded = forwardedKeys[PhysicalButton(event.deviceId, event.keyCode)]
+        if (forwarded != null && forwarded.downTime != event.downTime) return true
 
         if (isPhysicalKeyboardConnected()) {
             // ESC键双击逻辑
@@ -448,6 +467,11 @@ class KeyboardInputHandler(private val game: Game) {
                 return true
             }
 
+            if (forwardedKeys.containsKey(PhysicalButton(event.deviceId, event.keyCode))) {
+                sendTrackedKeyUp(event, getModifierState(event))
+                return true
+            }
+
             if (!game.grabbedInput) {
                 return false
             }
@@ -458,11 +482,6 @@ class KeyboardInputHandler(private val game: Game) {
                 return (unicodeChar and KeyCharacterMap.COMBINING_ACCENT) == 0 &&
                         (unicodeChar and KeyCharacterMap.COMBINING_ACCENT_MASK) != 0
             }
-
-            sendTrackedKeyUp(
-                event.keyCode, translated, getModifierState(event),
-                if (keyboardTranslator.hasNormalizedMapping(event.keyCode, event.deviceId)) 0 else MoonBridge.SS_KBE_FLAG_NON_NORMALIZED
-            )
         }
 
         return true

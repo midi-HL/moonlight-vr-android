@@ -57,6 +57,17 @@ object HandbookUrlPolicy {
         return buildUrl(PRIMARY_HOST, page, includeFragment = true).toString()
     }
 
+    internal fun documentUrl(baseUrl: String, page: HandbookPageRef): String {
+        require(isValidPageRef(page)) { "Invalid handbook page reference" }
+        require(parse(baseUrl) != null) { "Invalid handbook document URL" }
+        // Keep the response's origin/path after fallback or redirects, but restore the
+        // requested anchor only for display. Network candidates and cache keys omit it.
+        return requireNotNull(baseUrl.toHttpUrlOrNull()).newBuilder()
+            .encodedFragment(page.encodedFragment)
+            .build()
+            .toString()
+    }
+
     fun isExternalHttps(url: String?): Boolean {
         val parsed = url?.toHttpUrlOrNull() ?: return false
         return parsed.scheme == "https" &&

@@ -1,8 +1,10 @@
 package com.limelight.computers
 
 import android.content.Context
+import android.content.ContentValues
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 
 import com.limelight.LimeLog
@@ -19,6 +21,7 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.LinkedList
 import java.util.Locale
+import java.util.regex.Pattern
 
 /**
  * SQLiteOpenHelper implementation for managing computer database with proper version management.
@@ -33,17 +36,40 @@ import java.util.Locale
 class ComputerDatabaseHelper(private val context: Context) :
     SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
-    private var pendingMigrations: List<ComputerDetails>? = null
+    private var pendingMigrations: PendingComputerMigrations? = null
     private var migrationCollected = false
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(String.format(null as Locale?,
-            "CREATE TABLE IF NOT EXISTS %s(%s TEXT PRIMARY KEY, %s TEXT NOT NULL, %s TEXT NOT NULL, %s TEXT, %s BLOB)",
-            TABLE_NAME, COL_UUID, COL_NAME, COL_ADDRESSES, COL_MAC, COL_CERT))
+        // The original raw-SQLite database can have user_version=0 while containing V1 rows.
+        if (hasLegacyV1Schema(db)) migrateV1SchemaInPlace(db) else createCurrentSchema(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         LimeLog.info("Upgrading database from version $oldVersion to $newVersion")
+
+        // Version 1 used the same filename as the current database, so it must be migrated
+        // in-place. SQLiteOpenHelper invokes onUpgrade inside its schema transaction; keeping
+        // rename, row conversion, and drop in that transaction makes the schema swap atomic.
+        when {
+            hasLegacyV1Schema(db) -> migrateV1SchemaInPlace(db)
+            hasCurrentSchema(db) -> Unit // A previous interrupted/manual upgrade already left the current schema.
+            else -> throw SQLiteException("Unrecognized computers.db schema while upgrading from $oldVersion")
+        }
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!hasLegacyV1Schema(db)) return
+
+        // Older helpers only advanced user_version during onUpgrade. Repair those databases
+        // too, even though SQLiteOpenHelper no longer calls onUpgrade for them.
+        db.beginTransaction()
+        try {
+            migrateV1SchemaInPlace(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /**
@@ -51,7 +77,7 @@ class ComputerDatabaseHelper(private val context: Context) :
      * This is called once and then cleared.
      */
     @Synchronized
-    fun getPendingMigrations(): List<ComputerDetails> {
+    internal fun getPendingMigrations(): PendingComputerMigrations {
         if (!migrationCollected) {
             pendingMigrations = collectAllLegacyData()
             migrationCollected = true
@@ -59,7 +85,18 @@ class ComputerDatabaseHelper(private val context: Context) :
 
         val result = pendingMigrations
         pendingMigrations = null
-        return result ?: LinkedList()
+        return result ?: PendingComputerMigrations(emptyList(), emptyList())
+    }
+
+    /** Delete external legacy files only after the manager commits every imported row. */
+    internal fun acknowledgeMigrationsCommitted(migrations: PendingComputerMigrations) {
+        for (dbName in migrations.sourceDatabaseNames) {
+            if (context.deleteDatabase(dbName)) {
+                LimeLog.info("Deleted migrated legacy database: $dbName")
+            } else {
+                LimeLog.warning("Could not delete migrated legacy database: $dbName")
+            }
+        }
     }
 
     /**
@@ -82,30 +119,39 @@ class ComputerDatabaseHelper(private val context: Context) :
 
     // ======================== Migration Collection ========================
 
-    private fun collectAllLegacyData(): List<ComputerDetails> {
-        val allComputers = LinkedList<ComputerDetails>()
+    private fun collectAllLegacyData(): PendingComputerMigrations {
+        val computers = LinkedList<ComputerDetails>()
+        val sources = LinkedList<String>()
 
-        allComputers.addAll(migrateLegacyDb(DATABASE_NAME, ::isLegacyV1Schema, ::parseV1Cursor, true))
-        allComputers.addAll(migrateLegacyDb("computers2.db", null, ::parseV2Cursor, true))
-        allComputers.addAll(migrateLegacyDb("computers3.db", null, ::parseV3Cursor, true))
-        allComputers.addAll(migrateLegacyDb("computers4.db", null, ::parseV4Cursor, true))
-
-        if (allComputers.isNotEmpty()) {
-            LimeLog.info("Collected ${allComputers.size} computers from legacy databases")
+        // Read newest separate snapshots first. The manager preserves the first record for each
+        // UUID, so an older duplicate cannot overwrite a newer legacy snapshot.
+        val legacyDatabases = listOf(
+            "computers4.db" to ::parseV4Cursor,
+            "computers3.db" to ::parseV3Cursor,
+            "computers2.db" to ::parseV2Cursor
+        )
+        for ((dbName, parser) in legacyDatabases) {
+            val migration = readLegacyDatabase(dbName, parser) ?: continue
+            computers.addAll(migration.computers)
+            sources.add(migration.databaseName)
         }
 
-        return allComputers
+        if (computers.isNotEmpty()) {
+            LimeLog.info("Collected ${computers.size} computers from legacy databases")
+        }
+
+        return PendingComputerMigrations(computers, sources)
     }
 
-    private fun migrateLegacyDb(
+    private data class LegacyDatabaseRead(val databaseName: String, val computers: List<ComputerDetails>)
+
+    private fun readLegacyDatabase(
         dbName: String,
-        schemaChecker: ((java.io.File) -> Boolean)?,
-        parser: (Cursor) -> ComputerDetails?,
-        deleteAfter: Boolean
-    ): List<ComputerDetails> {
+        parser: (Cursor) -> ComputerDetails?
+    ): LegacyDatabaseRead? {
         val dbFile = context.getDatabasePath(dbName)
         if (!dbFile.exists()) {
-            return LinkedList()
+            return null
         }
 
         val computers = LinkedList<ComputerDetails>()
@@ -114,29 +160,24 @@ class ComputerDatabaseHelper(private val context: Context) :
             SQLiteDatabase.openDatabase(
                 dbFile.path, null, SQLiteDatabase.OPEN_READONLY
             ).use { db ->
-                if (schemaChecker != null && !schemaChecker(dbFile)) {
-                    return computers
-                }
-
                 db.rawQuery("SELECT * FROM $TABLE_NAME", null).use { c ->
                     while (c.moveToNext()) {
-                        val details = parser(c)
-                        if (details?.uuid != null) {
-                            computers.add(details)
+                        val details = parser(c) ?: throw SQLiteException("Could not parse a row in $dbName")
+                        if (details.uuid.isNullOrBlank() || details.name.isNullOrBlank()) {
+                            throw SQLiteException("Row in $dbName has no computer name or UUID")
                         }
+                        computers.add(details)
                     }
                 }
             }
         } catch (e: Exception) {
             LimeLog.warning("Failed to migrate $dbName: ${e.message}")
+            // Do not import a prefix of the file or delete it. A later launch can retry after
+            // the malformed/incomplete source has been repaired.
+            return null
         }
 
-        if (deleteAfter && computers.isNotEmpty()) {
-            context.deleteDatabase(dbName)
-            LimeLog.info("Deleted legacy database: $dbName")
-        }
-
-        return computers
+        return LegacyDatabaseRead(dbName, computers)
     }
 
     // ======================== Schema Checker ========================
@@ -146,33 +187,104 @@ class ComputerDatabaseHelper(private val context: Context) :
             SQLiteDatabase.openDatabase(
                 dbFile.path, null, SQLiteDatabase.OPEN_READONLY
             ).use { db ->
-                db.rawQuery("PRAGMA table_info($TABLE_NAME)", null).use { cursor ->
-                    var hasOldNameColumn = false
-                    var hasNewAddressesColumn = false
-
-                    while (cursor.moveToNext()) {
-                        val colName = cursor.getString(1)
-                        if ("name".equals(colName, ignoreCase = true)) hasOldNameColumn = true
-                        if ("Addresses".equals(colName, ignoreCase = true)) hasNewAddressesColumn = true
-                    }
-
-                    return hasOldNameColumn && !hasNewAddressesColumn
-                }
+                return hasLegacyV1Schema(db)
             }
         } catch (_: Exception) {
             return false
         }
     }
 
+    private fun hasLegacyV1Schema(db: SQLiteDatabase): Boolean {
+        val columns = tableColumns(db)
+        // Real V1 databases use ComputerName; keep accepting name-based variants too.
+        return columns.any {
+            it.equals(COL_NAME, ignoreCase = true) || it.equals("name", ignoreCase = true)
+        } &&
+            !columns.any { it.equals(COL_ADDRESSES, ignoreCase = true) }
+    }
+
+    private fun hasCurrentSchema(db: SQLiteDatabase): Boolean {
+        val columns = tableColumns(db)
+        return listOf(COL_UUID, COL_NAME, COL_ADDRESSES, COL_MAC, COL_CERT)
+            .all { expected -> columns.any { it.equals(expected, ignoreCase = true) } }
+    }
+
+    private fun tableColumns(db: SQLiteDatabase): Set<String> {
+        val columns = linkedSetOf<String>()
+        db.rawQuery("PRAGMA table_info($TABLE_NAME)", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                columns.add(cursor.getString(1))
+            }
+        }
+        return columns
+    }
+
+    private fun createCurrentSchema(db: SQLiteDatabase) {
+        db.execSQL(String.format(null as Locale?,
+            "CREATE TABLE IF NOT EXISTS %s(%s TEXT PRIMARY KEY, %s TEXT NOT NULL, %s TEXT NOT NULL, %s TEXT, %s BLOB)",
+            TABLE_NAME, COL_UUID, COL_NAME, COL_ADDRESSES, COL_MAC, COL_CERT))
+    }
+
+    private fun migrateV1SchemaInPlace(db: SQLiteDatabase) {
+        val oldTable = "${TABLE_NAME}_v1_migration"
+        if (tableExists(db, oldTable)) {
+            throw SQLiteException("Temporary V1 migration table already exists")
+        }
+
+        db.execSQL("ALTER TABLE $TABLE_NAME RENAME TO $oldTable")
+        createCurrentSchema(db)
+
+        db.rawQuery("SELECT * FROM $oldTable", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val details = parseV1Cursor(cursor)
+                    ?: throw SQLiteException("Could not parse a V1 computer row")
+                if (details.uuid.isNullOrBlank() || details.name.isNullOrBlank()) {
+                    throw SQLiteException("V1 row has no computer name or UUID")
+                }
+
+                val addresses = JSONObject()
+                addresses.put(AddressFields.LOCAL, tupleToJson(details.localAddress))
+                addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress))
+                addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress))
+                addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address))
+                val values = ContentValues().apply {
+                    put(COL_UUID, details.uuid)
+                    put(COL_NAME, details.name)
+                    put(COL_ADDRESSES, addresses.toString())
+                    put(COL_MAC, details.macAddress)
+                    putNull(COL_CERT)
+                }
+                if (db.insertWithOnConflict(TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_ABORT) == -1L) {
+                    throw SQLiteException("Could not insert a V1 computer row")
+                }
+            }
+        }
+
+        db.execSQL("DROP TABLE $oldTable")
+    }
+
+    private fun tableExists(db: SQLiteDatabase, tableName: String): Boolean {
+        db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    private fun tupleToJson(tuple: ComputerDetails.AddressTuple?): JSONObject? {
+        if (tuple == null) return null
+        return JSONObject().put(AddressFields.ADDRESS, tuple.address).put(AddressFields.PORT, tuple.port)
+    }
+
     // ======================== Cursor Parsers ========================
 
     private fun parseV1Cursor(c: Cursor): ComputerDetails? {
         return try {
+            val computerName = c.getString(0) ?: return null
+            val computerUuid = c.getString(1) ?: return null
             ComputerDetails().apply {
-                name = c.getString(0)
-                uuid = c.getString(1)
-                localAddress = parseV1Address(c, 2, name!!, "local")
-                remoteAddress = parseV1Address(c, 3, name!!, "remote")
+                name = computerName
+                uuid = computerUuid
+                localAddress = parseV1Address(c, 2, computerName, "local")
+                remoteAddress = parseV1Address(c, 3, computerName, "remote")
                 manualAddress = remoteAddress
                 macAddress = c.getString(4)
                 state = ComputerDetails.State.UNKNOWN
@@ -184,6 +296,7 @@ class ComputerDatabaseHelper(private val context: Context) :
     }
 
     private fun parseV1Address(c: Cursor, col: Int, name: String, type: String): ComputerDetails.AddressTuple? {
+        if (c.isNull(col)) return null
         try {
             val blob = c.getBlob(col)
             if (blob != null) {
@@ -202,7 +315,7 @@ class ComputerDatabaseHelper(private val context: Context) :
                 NvHTTP.DEFAULT_HTTP_PORT
             )
         }
-        return null
+        throw IllegalArgumentException("Unrecognized legacy $type address for $name")
     }
 
     private fun parseV2Cursor(c: Cursor): ComputerDetails? {
@@ -229,11 +342,11 @@ class ComputerDatabaseHelper(private val context: Context) :
             details.uuid = c.getString(0)
             details.name = c.getString(1)
 
-            val addrs = c.getString(2).split(V3_ADDR_DELIM.toString(), limit = -1).toTypedArray()
-            details.localAddress = parseV3Address(addrs, 0)
-            details.remoteAddress = parseV3Address(addrs, 1)
-            details.manualAddress = parseV3Address(addrs, 2)
-            details.ipv6Address = parseV3Address(addrs, 3)
+            val addresses = LegacyComputerAddressParser.parseV3(c.getString(2))
+            details.localAddress = addresses.getOrNull(0)
+            details.remoteAddress = addresses.getOrNull(1)
+            details.manualAddress = addresses.getOrNull(2)
+            details.ipv6Address = addresses.getOrNull(3)
 
             details.externalPort = details.remoteAddress?.port ?: NvHTTP.DEFAULT_HTTP_PORT
             details.macAddress = c.getString(3)
@@ -244,13 +357,6 @@ class ComputerDatabaseHelper(private val context: Context) :
             LimeLog.severe("Failed to parse V3 computer: ${e.message}")
             null
         }
-    }
-
-    private fun parseV3Address(addrs: Array<String>, index: Int): ComputerDetails.AddressTuple? {
-        if (index >= addrs.size || addrs[index].isEmpty()) return null
-        val parts = addrs[index].split(V3_PORT_DELIM.toString(), limit = -1).toTypedArray()
-        val port = if (parts.size > 1) parts[1].toInt() else NvHTTP.DEFAULT_HTTP_PORT
-        return ComputerDetails.AddressTuple(parts[0], port)
     }
 
     private fun parseV4Cursor(c: Cursor): ComputerDetails? {
@@ -264,6 +370,11 @@ class ComputerDatabaseHelper(private val context: Context) :
             details.remoteAddress = tupleFromJson(addrs, AddressFields.REMOTE)
             details.manualAddress = tupleFromJson(addrs, AddressFields.MANUAL)
             details.ipv6Address = tupleFromJson(addrs, AddressFields.IPv6)
+            details.remoteAddressFromStun = details.remoteAddress != null &&
+                addrs.optBoolean("remoteAddressFromStun", false)
+            details.ipv6Disabled = addrs.optBoolean("ipv6Disabled", false)
+            details.httpsPort = addrs.optInt("httpsPort", 0)
+            details.activeAddress = tupleFromJson(addrs, "lastActive")
 
             details.externalPort = details.remoteAddress?.port ?: NvHTTP.DEFAULT_HTTP_PORT
             details.macAddress = c.getString(3)
@@ -285,15 +396,13 @@ class ComputerDatabaseHelper(private val context: Context) :
 
     private fun parseCertificate(c: Cursor, col: Int): X509Certificate? {
         if (c.columnCount <= col) return null
+        val certData = c.getBlob(col) ?: return null
         return try {
-            val certData = c.getBlob(col)
-            if (certData != null) {
-                CertificateFactory.getInstance("X.509")
-                    .generateCertificate(ByteArrayInputStream(certData)) as X509Certificate
-            } else null
+            CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(certData)) as X509Certificate
         } catch (e: Exception) {
             LimeLog.warning("Failed to parse certificate: ${e.message}")
-            null
+            throw IllegalArgumentException("Invalid legacy server certificate", e)
         }
     }
 
@@ -311,9 +420,6 @@ class ComputerDatabaseHelper(private val context: Context) :
         private val LEGACY_DB_FILES = arrayOf("computers2.db", "computers3.db", "computers4.db")
 
         private const val V1_ADDRESS_PREFIX = "ADDRESS_PREFIX__"
-        private const val V3_ADDR_DELIM = ';'
-        private const val V3_PORT_DELIM = '_'
-
         interface AddressFields {
             companion object {
                 const val LOCAL = "local"
@@ -334,5 +440,27 @@ class ComputerDatabaseHelper(private val context: Context) :
                 addr.getInt(AddressFields.PORT)
             )
         }
+    }
+}
+
+internal data class PendingComputerMigrations(
+    val computers: List<ComputerDetails>,
+    val sourceDatabaseNames: List<String>
+)
+
+/** Parses the delimiter-encoded address field used by the V3 computer database. */
+internal object LegacyComputerAddressParser {
+    private val addressDelimiter = Pattern.compile(";")
+    private val portDelimiter = Pattern.compile("_")
+
+    /** Pattern.split(..., -1) matches Java legacy split behavior, including trailing empty fields. */
+    fun parseV3(encodedAddresses: String): List<ComputerDetails.AddressTuple?> =
+        addressDelimiter.split(encodedAddresses, -1).take(4).map(::parseV3Address)
+
+    private fun parseV3Address(encodedAddress: String): ComputerDetails.AddressTuple? {
+        if (encodedAddress.isEmpty()) return null
+        val parts = portDelimiter.split(encodedAddress, -1)
+        val port = if (parts.size > 1) parts[1].toInt() else NvHTTP.DEFAULT_HTTP_PORT
+        return ComputerDetails.AddressTuple(parts[0], port)
     }
 }

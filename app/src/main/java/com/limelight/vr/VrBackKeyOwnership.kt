@@ -28,11 +28,14 @@ internal class VrBackKeyOwnership {
             if (press.captured) Result.Consumed else Result.PassThrough
         }
         VrKeys.ACTION_UP -> {
-            val press = presses.remove(deviceId)
+            val press = presses[deviceId]
+            // A late release must not erase the owner of a newer physical press.
+            if (press?.downTime == downTime) presses.remove(deviceId)
             when {
                 press == null -> if (vrEnabled && (!backOwnedByHost || panelOpen)) {
                     Result.Consumed
                 } else Result.PassThrough
+                press.downTime != downTime -> Result.Consumed
                 !press.captured -> Result.PassThrough
                 vrEnabled && press.initialDownSeen && !isCanceled && press.downTime == downTime -> Result.InvokeBack
                 else -> Result.Consumed

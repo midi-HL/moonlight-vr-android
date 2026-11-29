@@ -150,6 +150,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val uiLifetime = CrownStoreUiLifetime()
     private val helper: SuperConfigDatabaseHelper by lazy { SuperConfigDatabaseHelper(this) }
 
     private var selectedTab = CrownTab.STORE
@@ -159,7 +160,6 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
     private var pendingCrownShareExportString = ""
     private var exportConfigString = ""
     private var mergeTargetConfigId: String? = null
-    private var pendingCrownShareImport: CrownProfileShareManager.ImportedProfile? = null
     @Volatile
     private var developerUnlockVerificationRunning = false
     private var developerForegroundPollRunning = false
@@ -181,6 +181,21 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
         super.onResume()
         if (selectedTab == CrownTab.MINE) {
             renderMineTab()
+        }
+    }
+
+    override fun onDestroy() {
+        uiLifetime.close()
+        mainHandler.removeCallbacksAndMessages(null)
+        developerDeviceCodeDialog?.dismiss()
+        developerDeviceCodeDialog = null
+        super.onDestroy()
+    }
+
+    /** Workers may finish after Back or recreation; check again when their UI task runs. */
+    private fun postActivityUi(action: () -> Unit) {
+        mainHandler.post {
+            uiLifetime.runIfActive(isFinishing, isDestroyed, action)
         }
     }
 
@@ -226,7 +241,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                 val indexText = downloadRemoteText(CROWN_STORE_INDEX_URL, CROWN_STORE_MAX_INDEX_BYTES)
                 CrownProfileShareManager.parseStoreIndex(indexText)
             }
-            mainHandler.post {
+            postActivityUi {
                 storeLoading = false
                 result
                     .onSuccess {
@@ -1713,7 +1728,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                 GitHubCrownProfileStorePublisher.publish(accessToken, request)
             }
 
-            mainHandler.post {
+            postActivityUi {
                 result.onSuccess { publishResult ->
                     showCrownStorePublishSuccessDialog(publishResult)
                 }.onFailure { error ->
@@ -1802,7 +1817,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                     null
                 }
                 if (savedToken != null && starCheck != null) {
-                    mainHandler.post {
+                    postActivityUi {
                         developerUnlockVerificationRunning = false
                         completeDeveloperUnlockVerification(
                             appContext, savedToken, starCheck, scope
@@ -1814,7 +1829,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                             GitHubDeviceAuthorization.savePendingDeviceCode(appContext, it)
                         }
                     developerPendingDeviceCode = deviceCode
-                    mainHandler.post {
+                    postActivityUi {
                         developerUnlockVerificationRunning = false
                         showDeveloperDeviceCodeDialog(deviceCode)
                     }
@@ -1949,7 +1964,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                     failDeveloperUnlockVerification(appContext, e.message ?: e.javaClass.simpleName)
                 }
             } finally {
-                mainHandler.post {
+                postActivityUi {
                     developerForegroundPollRunning = false
                     if (developerPendingDeviceCode?.deviceCode == deviceCode.deviceCode) {
                         developerUnlockVerificationRunning = false
@@ -1963,7 +1978,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
         deviceCode: GitHubStarVerifier.DeviceCode,
         action: () -> Unit
     ) {
-        mainHandler.post {
+        postActivityUi {
             if (developerPendingDeviceCode?.deviceCode == deviceCode.deviceCode) {
                 action()
             }
@@ -1980,7 +1995,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
         developerUnlockVerificationRunning = false
         clearDeveloperPendingDeviceCode(ctx)
         GitHubDeviceAuthorization.saveAuthorizedAccount(ctx, accessToken, starCheck, scope)
-        mainHandler.post {
+        postActivityUi {
             if (developerDeviceCodeDialog === dialogToDismiss) {
                 dialogToDismiss?.dismiss()
             }
@@ -2007,7 +2022,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
         developerUnlockVerificationRunning = false
         clearDeveloperPendingDeviceCode(ctx)
         Log.w("DeveloperUnlock", "GitHub star verification failed: $message")
-        mainHandler.post {
+        postActivityUi {
             if (developerDeviceCodeDialog === dialogToDismiss) {
                 dialogToDismiss?.dismiss()
             }
@@ -2082,10 +2097,9 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
                     .copy(sourceLabel = sourceLabelOverride ?: crownShareSourceLabel(normalizedUrl))
             }
 
-            mainHandler.post {
+            postActivityUi {
                 result
                     .onSuccess { importedProfile ->
-                        pendingCrownShareImport = importedProfile
                         showCrownShareImportPreview(importedProfile)
                     }
                     .onFailure {
@@ -2120,21 +2134,19 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
             .setTitle(R.string.crown_share_action_import)
             .setMessage(details)
             .setPositiveButton(R.string.crown_share_install_as_new) { _, _ ->
-                importPendingCrownShareAsNew()
+                importCrownShareAsNew(profile)
             }
             .setNeutralButton(R.string.crown_share_merge_into_existing) { _, _ ->
-                showCrownShareMergeTargetDialog()
+                showCrownShareMergeTargetDialog(profile)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
             .also { AppDialogStyler.installDismissKeys(it) }
     }
 
-    private fun importPendingCrownShareAsNew() {
-        val profile = pendingCrownShareImport ?: return
+    private fun importCrownShareAsNew(profile: CrownProfileShareManager.ImportedProfile) {
         val errorCode = helper.importConfig(CrownProfileShareManager.payloadForInstallAsNew(profile))
         if (errorCode == 0) {
-            pendingCrownShareImport = null
             onLocalProfilesChanged()
             Toast.makeText(this, R.string.toast_crown_share_import_success, Toast.LENGTH_SHORT).show()
         } else {
@@ -2142,8 +2154,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
         }
     }
 
-    private fun showCrownShareMergeTargetDialog() {
-        val profile = pendingCrownShareImport ?: return
+    private fun showCrownShareMergeTargetDialog(profile: CrownProfileShareManager.ImportedProfile) {
         val configMap = loadConfigMap(helper)
         if (configMap.isEmpty()) {
             Toast.makeText(this, R.string.crown_config_no_profiles, Toast.LENGTH_SHORT).show()
@@ -2157,7 +2168,6 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
             .setItems(names) { _, which ->
                 val errorCode = helper.mergeConfig(profile.payload, ids[which].toLong())
                 if (errorCode == 0) {
-                    pendingCrownShareImport = null
                     onLocalProfilesChanged()
                     Toast.makeText(this, R.string.toast_crown_share_merge_success, Toast.LENGTH_SHORT).show()
                 } else {
@@ -2173,7 +2183,7 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
+        if (isFinishing || isDestroyed || resultCode != RESULT_OK) return
 
         when (requestCode) {
             REQUEST_CODE_CREATE_CROWN_SHARE -> handleCrownShareExportResult(data)
@@ -2200,7 +2210,6 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
         try {
             val importText = readDocumentText(uri)
             val importedProfile = CrownProfileShareManager.parseImportText(importText)
-            pendingCrownShareImport = importedProfile
             showCrownShareImportPreview(importedProfile)
         } catch (e: Exception) {
             Log.e("CrownShare", "Failed to read Crown share package", e)
@@ -2520,6 +2529,19 @@ class CrownStoreActivity : ThemedAppCompatActivity() {
             "payload",
             "payloadSha256"
         )
+    }
+}
+
+/** Owned by one Activity instance; all calls run on its main thread. */
+internal class CrownStoreUiLifetime {
+    private var closed = false
+
+    fun close() {
+        closed = true
+    }
+
+    fun runIfActive(isFinishing: Boolean, isDestroyed: Boolean, action: () -> Unit) {
+        if (!closed && !isFinishing && !isDestroyed) action()
     }
 }
 

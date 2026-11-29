@@ -37,6 +37,49 @@ import org.junit.runner.RunWith
 /** Real production keyboard handling at the host packet API, without a network session. */
 @RunWith(AndroidJUnit4::class)
 class KeyboardShortcutOwnershipRuntimeTest {
+    @Test fun sameKeyHeldByTwoKeyboardsStaysDownUntilBothRelease() = withFixture { fixture ->
+        val first = fixture.down(KeyEvent.KEYCODE_A, KEYBOARD_A)
+        val second = fixture.down(KeyEvent.KEYCODE_A, KEYBOARD_B)
+
+        fixture.up(first)
+        if (fixture.translatedKey(first) == fixture.translatedKey(second)) {
+            fixture.expectPhysicalAndClear(first to DOWN)
+        } else {
+            fixture.expectPhysicalAndClear(first to DOWN, second to DOWN, first to UP)
+        }
+
+        fixture.up(second)
+        fixture.expectPhysicalAndClear(second to UP)
+    }
+
+    @Test fun lateUpFromReplacedPressCannotReleaseNewPressOnSameKeyboard() = withFixture { fixture ->
+        val oldPress = fixture.down(KeyEvent.KEYCODE_A, KEYBOARD_A)
+        val newPress = fixture.down(KeyEvent.KEYCODE_A, KEYBOARD_A)
+
+        fixture.up(oldPress)
+        fixture.expectPhysicalAndClear(
+            oldPress to DOWN,
+            oldPress to UP,
+            newPress to DOWN,
+        )
+
+        fixture.up(newPress)
+        fixture.expectPhysicalAndClear(newPress to UP)
+    }
+
+    @Test fun repeatAndBulkReleaseDoNotLetOldUpReleaseANewOrdinaryPress() = withFixture { fixture ->
+        val oldPress = fixture.down(KeyEvent.KEYCODE_A, KEYBOARD_A)
+        fixture.repeat(oldPress)
+        fixture.onMain { fixture.handler.releaseForwardedKeys() }
+        val newPress = fixture.down(KeyEvent.KEYCODE_A, KEYBOARD_A)
+
+        fixture.up(oldPress)
+        fixture.expectPhysicalAndClear(oldPress to DOWN, oldPress to UP, newPress to DOWN)
+
+        fixture.up(newPress)
+        fixture.expectPhysicalAndClear(newPress to UP)
+    }
+
     @Test fun escapeReleasedFirstKeepsF1AndF12ReleaseMappings() = withFixture { fixture ->
         for ((key, mapped) in FUNCTION_BOUNDARIES) {
             val (escape, function) = fixture.chord(key)
@@ -294,6 +337,9 @@ class KeyboardShortcutOwnershipRuntimeTest {
         fun repeat(press: Press) = send(press, KeyEvent.ACTION_DOWN, repeat = 1)
         fun up(press: Press, canceled: Boolean = false) = send(press, KeyEvent.ACTION_UP, canceled = canceled)
 
+        fun translatedKey(press: Press): Short =
+            KeyboardTranslator().translate(press.keyCode, press.deviceId)
+
         private fun send(press: Press, action: Int, repeat: Int = 0, canceled: Boolean = false) = onMain {
             val event = KeyEvent(press.downTime, SystemClock.uptimeMillis().coerceAtLeast(press.downTime), action,
                 press.keyCode, repeat, 0, press.deviceId, 0, if (canceled) KeyEvent.FLAG_CANCELED else 0,
@@ -311,6 +357,16 @@ class KeyboardShortcutOwnershipRuntimeTest {
             val translator = KeyboardTranslator()
             val packets = expected.map { (key, direction) -> Packet(translator.translate(key, -1), direction) }
             assertEquals("Host key DOWN/UP must keep the mapping selected by that physical press", packets, connection.packets)
+            connection.packets.clear()
+        }
+
+        fun expectPhysicalAndClear(vararg expected: Pair<Press, Byte>) = onMain {
+            val translator = KeyboardTranslator()
+            val packets = expected.map { (press, direction) ->
+                Packet(translator.translate(press.keyCode, press.deviceId), direction)
+            }
+            assertEquals("Each physical keyboard press must retain its own host-key ownership",
+                packets, connection.packets)
             connection.packets.clear()
         }
     }

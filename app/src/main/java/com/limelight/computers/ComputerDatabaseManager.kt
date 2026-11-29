@@ -26,7 +26,12 @@ import java.util.Locale
  * Database manager for computer information.
  * Uses SQLiteOpenHelper for proper version management and migration handling.
  */
-class ComputerDatabaseManager(c: Context) {
+class ComputerDatabaseManager internal constructor(
+    c: Context,
+    private val recordPairingStateChanged: (Context) -> Unit
+) : java.io.Closeable {
+    constructor(c: Context) : this(c, { ConfigurationSyncManager.recordPairingStateChanged(it) })
+
     private val context: Context = c.applicationContext
 
     private interface AddressFields {
@@ -53,10 +58,16 @@ class ComputerDatabaseManager(c: Context) {
     private val computerDb: SQLiteDatabase = dbHelper.writableDatabase
 
     init {
-        applyPendingMigrations()
+        try {
+            applyPendingMigrations()
+        } catch (e: Exception) {
+            // Construction failed, so no caller owns these handles to close them.
+            dbHelper.close()
+            throw e
+        }
     }
 
-    fun close() {
+    override fun close() {
         computerDb.close()
         dbHelper.close()
     }
@@ -66,33 +77,59 @@ class ComputerDatabaseManager(c: Context) {
      */
     private fun applyPendingMigrations() {
         val pendingMigrations = dbHelper.getPendingMigrations()
-        if (pendingMigrations.isEmpty()) {
+        if (pendingMigrations.computers.isEmpty() && pendingMigrations.sourceDatabaseNames.isEmpty()) {
             return
         }
 
-        LimeLog.info("Migrating ${pendingMigrations.size} computers from legacy databases")
+        LimeLog.info("Migrating ${pendingMigrations.computers.size} computers from legacy databases")
 
+        var insertedAny = false
         computerDb.beginTransaction()
         try {
-            for (computer in pendingMigrations) {
-                updateComputer(computer)
+            val imported = ComputerMigrationImport.apply(pendingMigrations.computers, ::hasComputerUuid) { computer ->
+                val inserted = storeComputer(computer, recordPairingChange = false)
+                if (inserted) {
+                    insertedAny = true
+                }
+                inserted
+            }
+            if (!imported) {
+                throw SQLiteException("Failed to insert migrated computer")
             }
             computerDb.setTransactionSuccessful()
-            LimeLog.info("Successfully migrated ${pendingMigrations.size} computers")
         } finally {
             computerDb.endTransaction()
+        }
+
+        // Deleting sources before the target transaction commits loses data on rollback. Only
+        // acknowledge successfully parsed files after endTransaction() returns successfully.
+        dbHelper.acknowledgeMigrationsCommitted(pendingMigrations)
+        if (insertedAny) {
+            recordPairingStateChanged(context)
+        }
+        LimeLog.info("Successfully migrated ${pendingMigrations.computers.size} computers")
+    }
+
+    private fun hasComputerUuid(uuid: String): Boolean {
+        computerDb.query(
+            COMPUTER_TABLE_NAME, arrayOf(COMPUTER_UUID_COLUMN_NAME),
+            "$COMPUTER_UUID_COLUMN_NAME=?", arrayOf(uuid), null, null, null, "1"
+        ).use { cursor ->
+            return cursor.moveToFirst()
         }
     }
 
     fun deleteComputer(details: ComputerDetails) {
         val deleted = computerDb.delete(COMPUTER_TABLE_NAME, "$COMPUTER_UUID_COLUMN_NAME=?", arrayOf(details.uuid))
         if (deleted > 0) {
-            ConfigurationSyncManager.recordPairingStateChanged(context)
+            recordPairingStateChanged(context)
         }
     }
 
-    fun updateComputer(details: ComputerDetails): Boolean {
-        val previousDetails = details.uuid?.let { getComputerByUUID(it) }
+    fun updateComputer(details: ComputerDetails): Boolean = storeComputer(details, recordPairingChange = true)
+
+    private fun storeComputer(details: ComputerDetails, recordPairingChange: Boolean): Boolean {
+        val previousDetails = if (recordPairingChange) details.uuid?.let { getComputerByUUID(it) } else null
         val values = ContentValues()
         values.put(COMPUTER_UUID_COLUMN_NAME, details.uuid)
         values.put(COMPUTER_NAME_COLUMN_NAME, details.name)
@@ -133,8 +170,8 @@ class ComputerDatabaseManager(c: Context) {
         val updated = -1L != computerDb.insertWithOnConflict(
             COMPUTER_TABLE_NAME, null, values, SQLiteDatabase.CONFLICT_REPLACE
         )
-        if (updated && hasPersistentComputerChanged(previousDetails, details)) {
-            ConfigurationSyncManager.recordPairingStateChanged(context)
+        if (updated && recordPairingChange && hasPersistentComputerChanged(previousDetails, details)) {
+            recordPairingStateChanged(context)
         }
         return updated
     }
@@ -276,5 +313,21 @@ class ComputerDatabaseManager(c: Context) {
                 address.getString(AddressFields.ADDRESS), address.getInt(AddressFields.PORT)
             )
         }
+    }
+}
+
+/** Selects import rows while the caller owns the target database transaction. */
+internal object ComputerMigrationImport {
+    fun apply(
+        computers: List<ComputerDetails>,
+        hasComputerUuid: (String) -> Boolean,
+        insert: (ComputerDetails) -> Boolean
+    ): Boolean {
+        for (computer in computers) {
+            val uuid = computer.uuid?.takeIf { it.isNotBlank() } ?: return false
+            // Current rows and newer legacy rows already imported in this transaction win.
+            if (!hasComputerUuid(uuid) && !insert(computer)) return false
+        }
+        return true
     }
 }

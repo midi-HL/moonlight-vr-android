@@ -1,6 +1,25 @@
 # 当前任务状态
 
-更新时间：2026-11-28，Asia/Kuala_Lumpur。状态：ACTIVE，继续开发，非暂停。
+## 最新接续状态（2026-11-29；优先于后文历史快照）
+
+ACTIVE。当前 HEAD 84fb74c045a422f3aa2e6cac8cc6e48a7ea2654e，分支 codex/vr-audit-modern-controls，目标 vr-target/midi-HL/moonlight-vr-android。本轮基线 6bd5c70b。后续补丁仍未提交，旧 CI 不覆盖它们。
+
+Actions 46164075279 已实时核实 success，headSha=84fb74c0；落盘原始报告 audit_reports/ci-46164075279：1486 JVM、0 failures/errors、1 skipped；lint 0 errors、453 warnings、5 hints；主 APK/androidTest 构建及包内核验通过。仪器测试仅编译，真实 DuoiPad 串流/实体输入/头显与传感器仍 OPEN。
+
+当前待新 CI 的补丁：
+
+- 普通键盘按 deviceId/keyCode/downTime 配对和共享主机键释放；VR BACK 迟到释放不清除新按下。
+- Toast 主线程串行与每次显示独立 token、隐藏回调/兼容清理；watchdog 覆盖无障碍延时。60 秒封顶的过时测试断言已修正。
+- 数据库 V3 Java Pattern 解析、源库在目标提交后删除、失败保留和当前 UUID 优先；V1 原地事务迁移。独立复核发现真实 V1 为 ComputerName 首列，已修正检测与历史 DDL 夹具，覆盖 version0/1/4。
+- 简繁中文浮球动作名称删除旧键盘项；新增真实 XML 合同测试（43 个配置、3 组语义映射静态通过；JVM 未执行）。
+- Native 相同 ANativeWindow 重复传入时释放本次新增引用。
+- 全项目旧报告确认但未收口的周边项正在分文件修复：CrownStore 异步生命周期及并发预览绑定、诊断页跨手柄状态混合、手册跨文档章节锚点丢失。
+
+下一步：回收补丁并自审完整 diff/异常清理 → 精确暂存提交（保留 .reviewnames.txt）→ 推送 vr-target 并 dispatch vr-build.yml，核对 headSha 和原始报告 → 全项目独立复审并修复确认问题 → 最终 SHA Actions → 目标 fork 独立预发布 Release → 下载校验 APK → 限定范围旧 CI/APK 清理 → 更新交付记录。所有 Gradle/JVM/lint/Android 构建只走 Actions，共用 MuMu 不操作。没有用户暂停要求，不在阶段间停下。
+
+## 先前状态快照（仅供历史追溯）
+
+更新时间：2026-11-29，Asia/Kuala_Lumpur。状态：ACTIVE，继续开发，非暂停。
 
 ## 当前目标
 
@@ -10,20 +29,22 @@
 
 ## 实时核查与证据边界
 
-- 本轮基线 HEAD：6bd5c70badcf8870e8cae0de90b2be35e96f4a0d；修复提交 befeea3153a6189d1062f9d81e586e0d0a8868ad 已推到 codex/vr-audit-modern-controls。
-- 匹配 SHA 的 Actions 46157675927 失败于 JVM Kotlin 编译。已据日志定位到 Toast facade nullable Context 兼容、Game.kt 漏导 VrSession 和 VrPanelView 旧颜色标识；三项已修正，待新 SHA 重跑。
+- 本轮审查基线：6bd5c70badcf8870e8cae0de90b2be35e96f4a0d；当前代码提交 84fb74c045a422f3aa2e6cac8cc6e48a7ea2654e 已推送至 vr-target/codex/vr-audit-modern-controls，已实时核对远端 SHA 一致。
+- Actions 46159479532 对应 3e2f55de，全套 JVM 1483 项（0 failures / 0 errors / 1 skipped）、lint、主 APK 和 androidTest APK 构建成功；它不覆盖后续 Toast 生命周期补丁。
+- 当前 Actions 46164075279 对应 84fb74c0，已通过 JVM 单测，正在执行 lint；最终测试数与产物必须下载报告后核对。
+- 独立局部审查发现 Toast 弱引用可能漏掉进入 VR 前已显示的提示。已改为强引用登记及定时释放，并补充取消、drain、重复显示后旧回调不误删新登记的回归测试；当前 CI 验证中。
 - 已有代码/测试候选：VrPanelView.kt、StreamSettings.kt、VrSession.kt、VrImeWindowFlagState.kt、VrToast.kt、相关 JVM/androidTest。必须以当前磁盘为准。
 - 已确认 45 个 Kotlin 文件曾有无效的双重 as Toast 导入，已改成单一 VrToast as Toast 并静态重查；Actions 第一轮已证实该导入部分通过编译，后续错误为 facade 参数兼容。
 - 已移除串流主菜单本机软键盘项、停止实例化 Game 内置全键盘、移除悬浮球旧键盘动作并加入旧设置迁移；VR 状态下过滤本机 IME 快捷动作并增加自动弹出队列二次检查。仍需自审所有调用者和测试结果。
-- 焦点、toast 包装、VR 窗口 IME 标志和面板设计仍需逐项自审；绘图 AndroidTest 只会在 Actions 编译/设备执行，像素断言稳定性待核实。
+- 主代理已核对 IME 窗口标志恢复、Toast 入口替换、快捷动作迁移、分类栏焦点双向路径及新增测试。绘图/导航 AndroidTest 尚未执行，完整全项目独立审查待当前 CI 通过后进行。
 - 历史 CI 46113439950 通过的是旧提交 6bd5c70，不覆盖当前 dirty diff；109 项 VR JVM、lint 和两份 APK 是历史结果。
 - 新仪器测试未执行；DuoiPad 真实串流、物理手柄/传感器验收未完成。共用模拟器不操作。
 
 ## 下一步（按固定闭环连续执行）
 
-1. 自审当前编译修正及全量已提交改动，确认没有引入语法问题。
-2. 提交推送修复并跑新 SHA 的 Actions 回归测试；失败则继续按错误日志修复并重跑。
-3. 回归通过后启动全项目独立子代理审查；确认问题修复后重复相关测试与审查。
+1. 收取 Actions 46164075279 的最终结果和原始报告，失败则定位、修复并重跑。
+2. 当前 CI 全绿后按目录分区启动全项目独立子代理审查；既有 partial/不可读报告不算通过。
+3. 主代理核实确认问题并修复，重复相关测试及受影响部分复审，最后将文档和修复提交一起做最终 Actions。
 4. 最终全量 Actions 通过后创建目标 fork 预发布 Release，下载并校验 APK。
 5. 按 AGENTS.md 范围删除目标分支的旧 vr-build runs 与旧 VR review APK，保留新 run/Release/APK。
 6. 更新日志和交付记录。新仪器测试、真实 DuoiPad 串流和物理输入仍需单独标成未执行/待验收，不影响推进代码和 CI 阶段。
@@ -36,4 +57,4 @@
 - 仪器测试、真实串流和物理输入的状态各自明确；未执行项保持 OPEN。
 - 可读交付记录含提交、CI、产物、测试范围、待验收项与后续操作。阶段汇报不等于任务暂停。
 
-本轮 CI 记录：Actions 46157675927 暴露 Kotlin 编译兼容问题并已修正；Actions 46158571099 编译成功，但两个新增 JVM 用例触发 Android Looper 全局初始化。已增加显式 VR 状态纯测试入口并更新用例，等待下一轮 Actions 核验。
+历史失败记录：Actions 46157675927 的 Kotlin 编译兼容问题已修；46158571099 的两个 JVM 用例触发 Android Looper 全局初始化，增加显式 VR 状态纯测试入口后，46159479532 已通过。保留原始失败含义，不将旧失败改写为通过。

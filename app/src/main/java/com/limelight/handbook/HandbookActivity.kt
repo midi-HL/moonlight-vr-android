@@ -77,7 +77,12 @@ class HandbookActivity : ThemedComponentActivity() {
     private var loadJob: Job? = null
     private var prepareWebViewJob: Job? = null
     private var handbookWebView: LockedHandbookWebView? = null
-    private var pendingContent: HandbookLoadResult.Success? = null
+    private var pendingContent: PageContent? = null
+
+    private data class PageContent(
+        val page: HandbookPageRef,
+        val content: HandbookLoadResult.Success
+    )
 
     private lateinit var contentContainer: FrameLayout
     private lateinit var loadingView: View
@@ -321,7 +326,7 @@ class HandbookActivity : ThemedComponentActivity() {
         showLoading()
         loadJob = lifecycleScope.launch {
             when (val result = repository.load(page)) {
-                is HandbookLoadResult.Success -> showContent(result)
+                is HandbookLoadResult.Success -> showContent(page, result)
                 is HandbookLoadResult.Failure -> showError(result.reason)
             }
         }
@@ -358,14 +363,15 @@ class HandbookActivity : ThemedComponentActivity() {
         if (moveFocusToRetry) retryButton.post { retryButton.requestFocus() }
     }
 
-    private fun showContent(content: HandbookLoadResult.Success) {
-        pendingContent = content
-        handbookWebView?.let { displayContent(it, content) }
+    private fun showContent(page: HandbookPageRef, content: HandbookLoadResult.Success) {
+        val pageContent = PageContent(page, content)
+        pendingContent = pageContent
+        handbookWebView?.let { displayContent(it, pageContent) }
     }
 
     private fun displayContent(
         webView: LockedHandbookWebView,
-        content: HandbookLoadResult.Success
+        pageContent: PageContent
     ) {
         val moveFocusToContent = !rootView.isInTouchMode && loadingView.hasFocus()
         pendingContent = null
@@ -373,13 +379,7 @@ class HandbookActivity : ThemedComponentActivity() {
         webView.visibility = View.VISIBLE
         contentContainer.visibility = View.VISIBLE
         errorView.visibility = View.GONE
-        webView.loadDataWithBaseURL(
-            content.baseUrl,
-            content.html,
-            "text/html",
-            "UTF-8",
-            content.baseUrl
-        )
+        loadHandbookDocument(webView, pageContent.page, pageContent.content)
         if (moveFocusToContent) webView.post { webView.requestFocus() }
     }
 
@@ -428,6 +428,15 @@ class HandbookActivity : ThemedComponentActivity() {
         }
         return false
     }
+}
+
+internal fun loadHandbookDocument(
+    webView: WebView,
+    page: HandbookPageRef,
+    content: HandbookLoadResult.Success
+) {
+    val documentUrl = HandbookUrlPolicy.documentUrl(content.baseUrl, page)
+    webView.loadDataWithBaseURL(documentUrl, content.html, "text/html", "UTF-8", documentUrl)
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")

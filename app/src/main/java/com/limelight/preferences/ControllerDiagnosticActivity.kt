@@ -145,8 +145,9 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
     private val simulatorHandler = Handler(Looper.getMainLooper())
     private val simulatorStateMachine = DriverControllerShortcutStateMachine()
     private val systemSimulatorGesture = StartGestureReducer()
-    private var simulatorPressedFlags = 0
-    private var simulatorInputSource: String? = null
+    private val simulatorButtons = ControllerSimulatorButtonState()
+    private val simulatorPressedFlags get() = simulatorButtons.pressedFlags
+    private val simulatorInputSource get() = simulatorButtons.source
     private var simulatorUiState by mutableStateOf(ShortcutSimulatorUiState())
     private var shortcutTestActive by mutableStateOf(false)
     private var shortcutTestPhase by mutableStateOf(ShortcutTestPhase.IDLE)
@@ -345,8 +346,7 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
         simulatorHandler.removeCallbacks(simulatorLongPressRunnable)
         simulatorStateMachine.reset()
         systemSimulatorGesture.reset()
-        simulatorPressedFlags = 0
-        simulatorInputSource = null
+        simulatorButtons.reset()
         systemStartDownTimeMs = 0L
         systemExitPending = false
         simulatorUiState = ShortcutSimulatorUiState()
@@ -502,15 +502,17 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
     }
 
     private fun handleSimulatorKeyEvent(event: KeyEvent, pressed: Boolean) {
+        val source = "android:${event.deviceId}"
+        val sourceFlags = simulatorButtons.flagsForSource(source)
         val controllerName = event.device?.name?.takeIf { it.isNotBlank() }
             ?: getString(R.string.controller_diag_unknown_device)
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_L2 -> {
                 updateSimulatorButtonSnapshot(
-                    source = "android:${event.deviceId}",
+                    source = source,
                     controllerName = controllerName,
                     inputPath = ControllerDiagnostics.InputPath.SYSTEM,
-                    pressedFlags = simulatorPressedFlags,
+                    pressedFlags = sourceFlags,
                     eventTimeMs = event.eventTime,
                     leftTrigger = if (pressed) 1f else 0f
                 )
@@ -518,10 +520,10 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
             }
             KeyEvent.KEYCODE_BUTTON_R2 -> {
                 updateSimulatorButtonSnapshot(
-                    source = "android:${event.deviceId}",
+                    source = source,
                     controllerName = controllerName,
                     inputPath = ControllerDiagnostics.InputPath.SYSTEM,
-                    pressedFlags = simulatorPressedFlags,
+                    pressedFlags = sourceFlags,
                     eventTimeMs = event.eventTime,
                     rightTrigger = if (pressed) 1f else 0f
                 )
@@ -531,12 +533,12 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
 
         val buttonFlag = simulatorButtonFlag(event) ?: return
         val pressedFlags = if (pressed) {
-            simulatorPressedFlags or buttonFlag
+            sourceFlags or buttonFlag
         } else {
-            simulatorPressedFlags and buttonFlag.inv()
+            sourceFlags and buttonFlag.inv()
         }
         updateSimulatorButtonSnapshot(
-            source = "android:${event.deviceId}",
+            source = source,
             controllerName = controllerName,
             inputPath = ControllerDiagnostics.InputPath.SYSTEM,
             pressedFlags = pressedFlags,
@@ -782,6 +784,7 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
 
     private fun handleSimulatorMotionEvent(event: MotionEvent) {
         val inputDevice = event.device ?: return
+        val source = "android:${event.deviceId}"
         val rightStickUsesZRz = inputDevice.getMotionRange(
             MotionEvent.AXIS_Z,
             InputDevice.SOURCE_JOYSTICK
@@ -791,14 +794,14 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
         ) != null
         val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        var pressedFlags = simulatorPressedFlags and DPAD_FLAGS.inv()
+        var pressedFlags = simulatorButtons.flagsForSource(source) and DPAD_FLAGS.inv()
         if (hatX < -DPAD_AXIS_THRESHOLD) pressedFlags = pressedFlags or ControllerPacket.LEFT_FLAG
         if (hatX > DPAD_AXIS_THRESHOLD) pressedFlags = pressedFlags or ControllerPacket.RIGHT_FLAG
         if (hatY < -DPAD_AXIS_THRESHOLD) pressedFlags = pressedFlags or ControllerPacket.UP_FLAG
         if (hatY > DPAD_AXIS_THRESHOLD) pressedFlags = pressedFlags or ControllerPacket.DOWN_FLAG
 
         updateSimulatorButtonSnapshot(
-            source = "android:${event.deviceId}",
+            source = source,
             controllerName = inputDevice.name.takeIf { it.isNotBlank() }
                 ?: getString(R.string.controller_diag_unknown_device),
             inputPath = ControllerDiagnostics.InputPath.SYSTEM,
@@ -837,12 +840,10 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
         rightTrigger: Float? = null
     ) {
         if (!shortcutTestActive) return
-        if (simulatorInputSource != source) {
+        if (simulatorButtons.updateSnapshot(source, pressedFlags)) {
             simulatorHandler.removeCallbacks(simulatorLongPressRunnable)
             simulatorStateMachine.reset()
             systemSimulatorGesture.reset()
-            simulatorPressedFlags = 0
-            simulatorInputSource = source
             systemStartDownTimeMs = 0L
             systemExitPending = false
             simulatorUiState = ShortcutSimulatorUiState(
@@ -850,7 +851,6 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
                 inputPath = inputPath
             )
         }
-        simulatorPressedFlags = pressedFlags
         if (inputPath == ControllerDiagnostics.InputPath.USB_TAKEOVER) {
             applySimulatorUpdate(
                 simulatorStateMachine.onButtonSnapshot(

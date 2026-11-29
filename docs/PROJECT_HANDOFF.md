@@ -1,5 +1,13 @@
 # Moonlight VR 需求、缺陷与长期交接基线
 
+## 2026-11-29 接续修订
+
+执行状态以 ../TASK_STATE.md 顶部最新状态为准。Actions 46164075279 已完成 success，匹配 84fb74c045a422f3aa2e6cac8cc6e48a7ea2654e：1486 JVM、0 failures/errors、1 skipped；lint 0 errors、453 warnings、5 hints。此前“执行中”描述均为历史快照。此后输入所有权、Toast 生命周期、数据库迁移、简繁中文动作数组、Crown Store 异步/预览绑定、诊断多手柄来源与手册片段修复尚待新提交 CI。
+
+已确认周边缺陷扩充台账：数据库 V3 Kotlin split(-1) 拒绝记录、提交前删除旧库及旧 UUID 覆盖当前记录、V1 真实 ComputerName schema 未被检测；迟到 BACK/键盘释放误伤新按下；重复 ANativeWindow 引用未释放；中文动作名称数量错位；Crown Store 页面销毁后异步弹窗及并发预览安装错对象；手柄诊断不同设备状态混合；跨文档手册链接丢失章节。每项修复均绑定专用回归与最终审查结果，不以代理报告直接认定运行通过。
+
+始终保留三项产品决定：VR 禁用全部本机 IME、VR 隐藏应用 Toast、外部系统页面允许 2D。实体输入与电脑端屏幕键盘保留。共享 MuMu 暂不操作；仪器测试只编译仍为未执行；真实 DuoiPad 串流、实体蓝牙/传感器及视觉验收单独保持 OPEN。
+
 更新时间：2026-11-28（Asia/Kuala_Lumpur）。本文件依据用户提供的完整会话整理；历史结果和当前实时核查分开记录。当前操作顺序见 ../TASK_STATE.md，协作约束见 ../AGENTS.md。
 
 ## 1. 项目定位与路径
