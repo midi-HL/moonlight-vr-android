@@ -46,6 +46,7 @@ class AppSelectionActivity : ThemedActivity() {
     private var pcUuid: String? = null
     private var computer: ComputerDetails? = null
     private var managerBinder: ComputerManagerService.ComputerManagerBinder? = null
+    private var serviceBound = false
     private lateinit var appGridAdapter: AppGridAdapter
     private lateinit var bridge: AdapterRecyclerBridge
     private lateinit var recyclerView: RecyclerView
@@ -104,7 +105,7 @@ class AppSelectionActivity : ThemedActivity() {
         findViewById<android.view.View>(R.id.closeButton).setOnClickListener { finish() }
 
         val serviceIntent = Intent(this, ComputerManagerService::class.java)
-        bindService(serviceIntent, serviceConnection, BIND_AUTO_CREATE)
+        serviceBound = bindService(serviceIntent, serviceConnection, BIND_AUTO_CREATE)
     }
 
     override fun onDestroy() {
@@ -112,8 +113,12 @@ class AppSelectionActivity : ThemedActivity() {
         uiScope.cancel()
         if (managerBinder != null) {
             managerBinder?.stopPolling()
-            unbindService(serviceConnection)
         }
+        if (serviceBound) {
+            unbindService(serviceConnection)
+            serviceBound = false
+        }
+        managerBinder = null
         if (::appGridAdapter.isInitialized) {
             appGridAdapter.cancelQueuedOperations()
         }
@@ -209,6 +214,8 @@ class AppSelectionActivity : ThemedActivity() {
 
             val comp = computer!!
             val binder = managerBinder ?: return
+            // Poll updates can repeat while the quit/preflight dialog is still pending.
+            pendingAppLaunch = null
             if (comp.runningGameId != 0 && comp.runningGameId != pending.app.appId) {
                 UiHelper.displayQuitConfirmationDialog(this@AppSelectionActivity, {
                     startAppAfterPairStateCheck(pending.app, comp, binder)

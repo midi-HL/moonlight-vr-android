@@ -2,6 +2,8 @@
 
 ## 最新接续状态（2026-11-29；优先于后文历史快照）
 
+后续进度：补丁提交 2d462a30 的 Actions 46221195981 执行 1512 项 JVM，1 failed、1 skipped。失败为原 VrBackKeyOwnershipTest 的“未见过的未来按压释放需淘汰旧归属”边界；已将旧释放保留条件限定为 downTime 小于当前按下，保留旧测试预期。原始 failed.log/JUnit 位于外层 audit_reports/ci-46221195981。下一轮同时纳入显示锚点偏移/旧边距修复，以及 AppSelection 提前退出服务解绑/重复待启动请求和外接显示电量覆盖层定时回调清理。这些新修改均待下一轮 CI；最终全项目复审仍须在匹配 SHA 回归通过后开始。
+
 ACTIVE。当前 HEAD 84fb74c045a422f3aa2e6cac8cc6e48a7ea2654e，分支 codex/vr-audit-modern-controls，目标 vr-target/midi-HL/moonlight-vr-android。本轮基线 6bd5c70b。后续补丁仍未提交，旧 CI 不覆盖它们。
 
 Actions 46164075279 已实时核实 success，headSha=84fb74c0；落盘原始报告 audit_reports/ci-46164075279：1486 JVM、0 failures/errors、1 skipped；lint 0 errors、453 warnings、5 hints；主 APK/androidTest 构建及包内核验通过。仪器测试仅编译，真实 DuoiPad 串流/实体输入/头显与传感器仍 OPEN。

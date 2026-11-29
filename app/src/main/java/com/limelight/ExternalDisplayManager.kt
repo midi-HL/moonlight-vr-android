@@ -35,6 +35,8 @@ class ExternalDisplayManager(
     private var displayListener: DisplayManager.DisplayListener? = null
     private var externalPresentation: ExternalDisplayPresentation? = null
     private var displayModeSelection: DisplayModeManager.DisplayModeSelection? = null
+    private val batteryOverlayHandler = Handler(Looper.getMainLooper())
+    private var batteryOverlay: TextView? = null
 
     interface ExternalDisplayCallback {
         fun onExternalDisplayConnected(display: Display)
@@ -137,6 +139,9 @@ class ExternalDisplayManager(
     }
 
     private fun dismissExternalPresentation() {
+        batteryOverlayHandler.removeCallbacksAndMessages(null)
+        batteryOverlay?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        batteryOverlay = null
         externalPresentation?.dismiss()
         externalPresentation = null
     }
@@ -230,6 +235,7 @@ class ExternalDisplayManager(
 
         if (prefConfig.enablePerfOverlay) {
             val batteryTextView = TextView(activity)
+            batteryOverlay = batteryTextView
             batteryTextView.gravity = Gravity.CENTER
             batteryTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48f)
             batteryTextView.setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.scene_color_1))
@@ -244,7 +250,6 @@ class ExternalDisplayManager(
             val rootView = activity.findViewById<FrameLayout>(android.R.id.content)
             rootView?.addView(batteryTextView)
 
-            val handler = Handler(Looper.getMainLooper())
             val gravityOptions = intArrayOf(
                 Gravity.CENTER,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL,
@@ -272,7 +277,7 @@ class ExternalDisplayManager(
                     p.setMargins(randomMarginLeft, randomMarginTop, randomMarginRight, randomMarginBottom)
                     batteryTextView.layoutParams = p
 
-                    handler.postDelayed(this, 60000)
+                    batteryOverlayHandler.postDelayed(this, 60000)
                 }
             }
             updateBatteryTask.run()

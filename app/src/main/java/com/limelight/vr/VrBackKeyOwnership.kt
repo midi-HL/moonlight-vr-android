@@ -29,8 +29,9 @@ internal class VrBackKeyOwnership {
         }
         VrKeys.ACTION_UP -> {
             val press = presses[deviceId]
-            // A late release must not erase the owner of a newer physical press.
-            if (press?.downTime == downTime) presses.remove(deviceId)
+            // An older release must not erase a newer physical press. A release from
+            // an unseen later press retires stale ownership, without invoking Back.
+            if (press != null && downTime >= press.downTime) presses.remove(deviceId)
             when {
                 press == null -> if (vrEnabled && (!backOwnedByHost || panelOpen)) {
                     Result.Consumed
