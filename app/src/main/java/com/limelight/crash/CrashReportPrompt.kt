@@ -181,11 +181,14 @@ object CrashReportPrompt {
 
     private fun shareReport(activity: Activity) {
         val report = CrashReporter.pendingReportFile(activity) ?: return
+        // The prompt clears last.txt as soon as the chooser opens. Its receiver reads the
+        // granted URI later, so share an independent snapshot inside the provider's crash path.
         val authority = "${activity.packageName}.update_fileprovider"
         val uri: Uri = try {
-            FileProvider.getUriForFile(activity, authority, report)
-        } catch (e: IllegalArgumentException) {
-            // FileProvider misconfigured (path entry missing) — fall back to plain text.
+            val sharedReport = snapshotCrashReportForSharing(report)
+            FileProvider.getUriForFile(activity, authority, sharedReport)
+        } catch (e: Exception) {
+            // A full disk or unavailable provider still permits the existing plain-text share.
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, activity.getString(R.string.crash_report_subject))

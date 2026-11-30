@@ -14,11 +14,13 @@ import java.io.IOException
 
 class EasyTierVpnService : VpnService() {
 
-    private var vpnInterface: ParcelFileDescriptor? = null
-    @Volatile
-    private var isRunning = false
-    private var instanceName: String? = null
-    private var vpnThread: Thread? = null
+    private val setupState = VpnSetupState<ParcelFileDescriptor> { descriptor ->
+        try {
+            descriptor.close()
+        } catch (e: IOException) {
+            Log.e(TAG, "关闭VPN接口时出错", e)
+        }
+    }
 
     private val stopVpnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -49,73 +51,74 @@ class EasyTierVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        vpnThread = Thread({
+        val attempt = setupState.begin()
+        val worker = Thread({
             try {
+                if (!setupState.isCurrent(attempt)) return@Thread
                 val ipv4Address = intent.getStringExtra("ipv4_address")
                 val proxyCidrs = intent.getStringArrayListExtra("proxy_cidrs")
-                instanceName = intent.getStringExtra("instance_name")
+                val instanceName = intent.getStringExtra("instance_name")
 
                 if (ipv4Address == null || instanceName == null) {
-                    cleanupAndStop()
                     return@Thread
                 }
 
-                setupVpnInterface(ipv4Address, proxyCidrs ?: ArrayList())
+                setupVpnInterface(attempt, ipv4Address, proxyCidrs ?: ArrayList(), instanceName)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
             } catch (t: Throwable) {
                 Log.e(TAG, "VPN设置线程失败", t)
-                cleanupAndStop()
+            } finally {
+                // A stale setup must never stop a newer onStartCommand or close its interface.
+                if (setupState.finish(attempt)) stopSelf(startId)
             }
         }, "VpnSetupThread")
 
-        vpnThread!!.start()
+        if (setupState.attachWorker(attempt, worker)) worker.start()
         return START_NOT_STICKY
     }
 
-    private fun setupVpnInterface(ipv4Address: String, proxyCidrs: List<String>) {
+    private fun setupVpnInterface(
+        attempt: VpnSetupState.Attempt<ParcelFileDescriptor>,
+        ipv4Address: String,
+        proxyCidrs: List<String>,
+        instanceName: String
+    ) {
+        val addressInfo = parseIpv4Address(ipv4Address)
+
+        val builder = Builder()
+        builder.setSession("EasyTier VPN")
+            .addAddress(addressInfo.ip, addressInfo.networkLength)
+            .addDnsServer("223.5.5.5")
+
         try {
-            val addressInfo = parseIpv4Address(ipv4Address)
+            builder.addAddress("fd00::1", 128)
+            Log.i(TAG, "已激活 VPN 接口 IPv6 协议栈 (fd00::1/128) 以支持双栈通信")
+        } catch (e: Exception) {
+            Log.w(TAG, "添加 IPv6 地址失败", e)
+        }
 
-            val builder = Builder()
-            builder.setSession("EasyTier VPN")
-                .addAddress(addressInfo.ip, addressInfo.networkLength)
-                .addDnsServer("223.5.5.5")
+        Log.i(TAG, "为虚拟网络添加了VPN路由：${addressInfo.ip}/${addressInfo.networkLength}")
 
+        for (cidr in proxyCidrs) {
+            Log.i(TAG, "为虚拟网络添加代理CIDR：$cidr")
             try {
-                builder.addAddress("fd00::1", 128)
-                Log.i(TAG, "已激活 VPN 接口 IPv6 协议栈 (fd00::1/128) 以支持双栈通信")
+                val routeInfo = parseCidr(cidr)
+                builder.addRoute(routeInfo.ip, routeInfo.networkLength)
+                Log.i(TAG, "为虚拟网络添加了VPN路由：${routeInfo.ip}/${routeInfo.networkLength}")
             } catch (e: Exception) {
-                Log.w(TAG, "添加 IPv6 地址失败", e)
+                Log.w(TAG, "解析代理CIDR失败：$cidr", e)
             }
+        }
 
-            Log.i(TAG, "为虚拟网络添加了VPN路由：${addressInfo.ip}/${addressInfo.networkLength}")
+        val vpnInterface = builder.establish() ?: return
+        if (!setupState.publish(attempt, vpnInterface, {
+                EasyTierJNI.setTunFd(instanceName, it.fd)
+            })) return
+        Log.i(TAG, "已建立VPN接口。")
 
-            for (cidr in proxyCidrs) {
-                Log.i(TAG, "为虚拟网络添加代理CIDR：$cidr")
-                try {
-                    val routeInfo = parseCidr(cidr)
-                    builder.addRoute(routeInfo.ip, routeInfo.networkLength)
-                    Log.i(TAG, "为虚拟网络添加了VPN路由：${routeInfo.ip}/${routeInfo.networkLength}")
-                } catch (e: Exception) {
-                    Log.w(TAG, "解析代理CIDR失败：$cidr", e)
-                }
-            }
-
-            vpnInterface = builder.establish()
-            if (vpnInterface == null) return
-            Log.i(TAG, "已建立VPN接口。")
-            isRunning = true
-
-            EasyTierJNI.setTunFd(instanceName!!, vpnInterface!!.fd)
-
-            while (isRunning) {
-                Thread.sleep(Long.MAX_VALUE)
-            }
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-        } catch (t: Throwable) {
-            Log.e(TAG, "VPN接口设置过程中出错", t)
-        } finally {
-            cleanup()
+        while (setupState.isCurrent(attempt)) {
+            Thread.sleep(Long.MAX_VALUE)
         }
     }
 
@@ -125,18 +128,7 @@ class EasyTierVpnService : VpnService() {
     }
 
     private fun cleanup() {
-        if (!isRunning) return
-        isRunning = false
-
-        vpnThread?.interrupt()
-        vpnThread = null
-
-        try {
-            vpnInterface?.close()
-        } catch (e: IOException) {
-            Log.e(TAG, "关闭VPN接口时出错", e)
-        }
-        vpnInterface = null
+        setupState.stop()
     }
 
     override fun onDestroy() {

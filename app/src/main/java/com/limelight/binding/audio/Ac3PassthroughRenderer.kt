@@ -3,6 +3,7 @@ package com.limelight.binding.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 
@@ -128,18 +129,23 @@ class Ac3PassthroughRenderer(
             .coerceAtLeast(bufferBytes.coerceAtMost(frameBytes * 16))
 
         try {
-            val builder = AudioTrack.Builder()
-                .setAudioFormat(format)
-                .setAudioAttributes(attributes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(bufferSize)
+            track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val builder = AudioTrack.Builder()
+                    .setAudioFormat(format)
+                    .setAudioAttributes(attributes)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufferSize)
             // Hint the framework to pick a low-latency audio path. May be
             // ignored for compressed encodings on some vendor stacks, but
             // it's harmless and helps where it does work.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+                builder.build()
+            } else {
+                AudioTrack(attributes, format, bufferSize, AudioTrack.MODE_STREAM,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE)
             }
-            track = builder.build()
 
             if (track!!.state != AudioTrack.STATE_INITIALIZED) {
                 LimeLog.severe("Ac3PassthroughRenderer: AudioTrack state=${track!!.state}, not INITIALIZED")
@@ -193,7 +199,12 @@ class Ac3PassthroughRenderer(
             // returns an error).
             var offset = 0
             while (offset < length) {
-                val written = t.write(audioData, offset, length - offset, AudioTrack.WRITE_BLOCKING)
+                val written = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    t.write(audioData, offset, length - offset, AudioTrack.WRITE_BLOCKING)
+                } else {
+                    // The original byte[] overload is blocking and exists on API 22.
+                    t.write(audioData, offset, length - offset)
+                }
                 if (written <= 0) {
                     LimeLog.warning("Ac3PassthroughRenderer.write returned $written, dropping rest of frame")
                     break

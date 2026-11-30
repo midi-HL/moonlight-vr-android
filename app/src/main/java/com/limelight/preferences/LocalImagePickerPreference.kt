@@ -4,6 +4,7 @@ package com.limelight.preferences
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.system.Os
 import android.util.AttributeSet
 import com.limelight.utils.VrToast as Toast
 
@@ -16,6 +17,7 @@ import com.limelight.R
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 
 /**
  * 本地图片选择器偏好设置类
@@ -105,20 +107,12 @@ class LocalImagePickerPreference : Preference {
     private fun copyImageToInternalStorage(context: Context, sourceUri: Uri): String? {
         try {
             val inputStream = context.contentResolver.openInputStream(sourceUri) ?: return null
+            val destFile = File(context.filesDir, BACKGROUND_FILE_NAME)
             inputStream.use { input ->
-                val destFile = File(context.filesDir, BACKGROUND_FILE_NAME)
-                if (destFile.exists()) {
-                    destFile.delete()
-                }
-                FileOutputStream(destFile).use { output ->
-                    val buffer = ByteArray(4096)
-                    var length: Int
-                    while (input.read(buffer).also { length = it } > 0) {
-                        output.write(buffer, 0, length)
-                    }
-                    output.flush()
-                }
-                return destFile.absolutePath
+                return LocalImageFileCopy.copyAndReplace(input, destFile) { temporary, destination ->
+                    // Same-directory POSIX rename replaces the image atomically after a complete copy.
+                    Os.rename(temporary.absolutePath, destination.absolutePath)
+                }.absolutePath
             }
         } catch (e: Exception) {
             LimeLog.warning("Error copying image: ${e.message}")
@@ -133,5 +127,32 @@ class LocalImagePickerPreference : Preference {
 
         var instance: LocalImagePickerPreference? = null
             private set
+    }
+}
+
+/** Copies a provider stream beside the destination and commits only after the copy succeeds. */
+internal object LocalImageFileCopy {
+    fun copyAndReplace(
+        source: InputStream,
+        destination: File,
+        replace: (temporary: File, destination: File) -> Unit
+    ): File {
+        val parent = requireNotNull(destination.absoluteFile.parentFile)
+        if (!parent.isDirectory && !parent.mkdirs()) {
+            throw java.io.IOException("Unable to create image directory")
+        }
+        val temporary = File.createTempFile("${destination.name}.", ".pending", parent)
+        try {
+            FileOutputStream(temporary).use { output ->
+                source.copyTo(output)
+                output.flush()
+                output.fd.sync()
+            }
+            replace(temporary, destination)
+            return destination
+        } finally {
+            // Successful rename removes this path. Failure removes only the staged copy.
+            if (temporary.exists()) temporary.delete()
+        }
     }
 }

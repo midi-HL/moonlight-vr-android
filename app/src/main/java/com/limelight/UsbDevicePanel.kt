@@ -15,11 +15,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -35,6 +37,30 @@ import androidx.compose.ui.unit.dp
 import com.limelight.utils.AppActionSheet
 import com.limelight.utils.AppSwitch
 import com.limelight.usbip.UsbIpBackend
+import com.limelight.ui.ConfirmKeyOwnership
+
+/** A release may activate only the control that received its physical press. */
+internal fun Modifier.usbPanelConfirmKey(enabled: Boolean = true, onConfirm: () -> Unit): Modifier = composed {
+    val ownership = remember { ConfirmKeyOwnership() }
+    val currentConfirm by rememberUpdatedState(onConfirm)
+    DisposableEffect(ownership) { onDispose { ownership.clear() } }
+    LaunchedEffect(enabled) { if (!enabled) ownership.clear() }
+    onFocusChanged { if (!it.isFocused) ownership.clear() }
+        .onPreviewKeyEvent { event ->
+            val key = event.nativeKeyEvent
+            if (key.keyCode != KeyEvent.KEYCODE_BUTTON_A) return@onPreviewKeyEvent false
+            if (!enabled) {
+                ownership.clear()
+                return@onPreviewKeyEvent false
+            }
+            when (key.action) {
+                KeyEvent.ACTION_DOWN -> ownership.down(key.deviceId, key.keyCode, key.downTime, key.repeatCount)
+                KeyEvent.ACTION_UP -> if (ownership.up(key.deviceId, key.keyCode, key.downTime, key.isCanceled)) currentConfirm()
+                else -> return@onPreviewKeyEvent false
+            }
+            true
+        }
+}
 
 /** One row: its own share state, its own progress, its own status line. */
 internal data class UsbPanelDevice(
@@ -152,13 +178,7 @@ private fun UsbPanelAction(
         .padding(4.dp)
         .background(if (primary) accent.copy(alpha = if (enabled) 1f else 0.25f) else Color.Transparent, shape)
         .border(if (outlined) 1.dp else 0.dp, if (outlined) accent else Color.Transparent, shape)
-        .onPreviewKeyEvent { event ->
-            val key = event.nativeKeyEvent
-            if (enabled && key.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                if (key.action == KeyEvent.ACTION_UP) onClick()
-                true
-            } else false
-        }
+        .usbPanelConfirmKey(enabled, onClick)
         .clickable(interaction, null, enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) {
@@ -228,13 +248,7 @@ private fun UsbSharingToggle(forwardingEnabled: Boolean, busy: Boolean, initialF
         .border(if (focused) 2.dp else 0.dp,
             if (focused) accent else Color.Transparent,
             RoundedCornerShape(12.dp))
-        .onPreviewKeyEvent { event ->
-            val key = event.nativeKeyEvent
-            if (enabled && key.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                if (key.action == KeyEvent.ACTION_UP) onEnabledChange(!forwardingEnabled)
-                true
-            } else false
-        }
+        .usbPanelConfirmKey(enabled) { onEnabledChange(!forwardingEnabled) }
         .toggleable(forwardingEnabled, interaction, null, enabled, Role.Switch) { onEnabledChange(it) }
         .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -257,13 +271,7 @@ private fun UsbAutoSharingToggle(checked: Boolean, typeRule: Boolean, enabled: B
     val accent = usbPanelAccent()
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .border(if (focused) 2.dp else 0.dp, if (focused) accent else Color.Transparent, RoundedCornerShape(12.dp))
-        .onPreviewKeyEvent { event ->
-            val key = event.nativeKeyEvent
-            if (enabled && key.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                if (key.action == KeyEvent.ACTION_UP) onChange(!checked)
-                true
-            } else false
-        }
+        .usbPanelConfirmKey(enabled) { onChange(!checked) }
         .toggleable(checked, interaction, null, enabled, Role.Switch, onChange)
         .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -352,13 +360,7 @@ private fun UsbPanelCloseButton(onClick: () -> Unit) {
     Box(Modifier.size(48.dp)
         .border(if (focused) 2.dp else 0.dp, if (focused) accent else Color.Transparent, RoundedCornerShape(50))
         .padding(4.dp)
-        .onPreviewKeyEvent { event ->
-            val key = event.nativeKeyEvent
-            if (key.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                if (key.action == KeyEvent.ACTION_UP) onClick()
-                true
-            } else false
-        }
+        .usbPanelConfirmKey(onConfirm = onClick)
         .clickable(interaction, null, role = Role.Button, onClick = onClick)
         .padding(8.dp), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_close_stylish),

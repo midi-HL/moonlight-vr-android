@@ -32,6 +32,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.withLock
 
 class MediaCodecDecoderRenderer(
     activity: Activity,
@@ -243,6 +244,8 @@ class MediaCodecDecoderRenderer(
     @Volatile
     private var isProcessingPaused = false
     private var needsIdrOnResume = false
+    @Volatile private var pauseShutdownFailed = false
+    private val decoderInputLock = DecoderSubmissionGate()
 
     private val codecRecoveryType = AtomicInteger(CR_RECOVERY_TYPE_NONE)
     private val codecRecoveryMonitor = Any()
@@ -551,15 +554,24 @@ class MediaCodecDecoderRenderer(
         }
 
         val target = surface ?: renderTarget?.surface
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M && target?.isValid == true) {
+            // API 22 has no setOutputSurface(). Reconfigure through the same
+            // quiesced recovery path used for a rejected live output switch.
+            vrOutputSurface = surface
+            requestVrOutputRecovery()
+            return@synchronized true
+        }
         val failure = try {
             if (target == null || !target.isValid) {
                 IllegalArgumentException("No valid output surface for VR transition")
-            } else {
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 decoder.setOutputSurface(target)
                 // Publish only after MediaCodec accepted the output. A failed entry can retry.
                 vrOutputSurface = surface
                 LimeLog.info("VR output surface switched: ${if (surface == null) "2D" else "VR"}")
                 return@synchronized true
+            } else {
+                IllegalStateException("Output surface requires decoder reconfiguration on API 22")
             }
         } catch (failure: RuntimeException) {
             failure
@@ -568,13 +580,18 @@ class MediaCodecDecoderRenderer(
         // Never reconfigure a rejected entry target. Restore the holder on restart;
         // the registry may release its SurfaceTexture once this recovery is queued.
         if (surface == null) vrOutputSurface = null
+        requestVrOutputRecovery()
+        surface == null
+    }
+
+    /** Called only while holding codecRecoveryMonitor. */
+    private fun requestVrOutputRecovery() {
         vrOutputRecoveryPending = true
         codecRecoveryAttempts = 0
         if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
             codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART)
         }
         (codecRecoveryMonitor as Object).notifyAll()
-        surface == null
     }
 
     private fun destroyPyrowaveDecoder() {
@@ -912,6 +929,19 @@ class MediaCodecDecoderRenderer(
 
         // 停止渲染线程和相关的 handle
         prepareForStop()
+        // Surface destruction runs on the Activity thread. A wedged vendor codec
+        // must end the stream rather than block that thread or be reused on resume.
+        val pacingStopped = framePacingController.joinThreads(250L)
+        val rendererStopped = DecoderThreadShutdown.awaitTermination(rendererThread, 250L)
+        val callbackStopped = retireCodecCallbackThread(250L)
+        val inputStopped = decoderInputLock.stopAccepting(250L)
+        if (!pacingStopped || !rendererStopped || !callbackStopped || !inputStopped) {
+            pauseShutdownFailed = true
+            notifyCrashOnce(IllegalStateException("Decoder workers did not stop for background pause"))
+            return
+        }
+        rendererThread = null
+        perfBoostManager.close()
 
         // 释放 MediaCodec 资源
         cleanup()
@@ -924,11 +954,13 @@ class MediaCodecDecoderRenderer(
         if (!isProcessingPaused) {
             return
         }
+        if (pauseShutdownFailed) return
 
         LimeLog.info("Resuming video processing")
 
         // 重置停止标志，允许渲染线程运行
         stopping = false
+        decoderInputLock.resume()
 
         // 清理输出缓冲区队列，移除 prepareForStop 放入的 -1 信号
         framePacingController.clearBuffers()
@@ -1606,6 +1638,7 @@ class MediaCodecDecoderRenderer(
 
         if (USE_FRAME_RENDER_TIME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             videoDecoder!!.setOnFrameRenderedListener({ codec, presentationTimeUs, renderTimeNanos ->
+                if (stopping || codec !== videoDecoder) return@setOnFrameRenderedListener
                 resolutionFramePresented(codec, presentationTimeUs)
                 // 首帧实际显示到 surface 的时刻（最准的"画面已上屏"时机）
                 if (!firstFrameDelivered) {
@@ -2045,7 +2078,7 @@ class MediaCodecDecoderRenderer(
 
         videoDecoder!!.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
-                if (!stopping) {
+                if (!stopping && codec === videoDecoder) {
                     if (!availableInputBuffers!!.offer(index)) {
                         LimeLog.warning("Async input buffer queue overflow; flushing decoder")
                         codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH)
@@ -2054,7 +2087,7 @@ class MediaCodecDecoderRenderer(
             }
 
             override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: BufferInfo) {
-                if (stopping) return
+                if (stopping || codec !== videoDecoder) return
 
                 recordResolutionOutput(codec, index, info.presentationTimeUs)
 
@@ -2084,11 +2117,13 @@ class MediaCodecDecoderRenderer(
             }
 
             override fun onError(codec: MediaCodec, e: CodecException) {
+                if (stopping || codec !== videoDecoder) return
                 handleDecoderException(e)
                 doCodecRecoveryIfRequired(CR_FLAG_RENDER_THREAD)
             }
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                if (stopping || codec !== videoDecoder) return
                 handleOutputFormatChanged(format, "async")
             }
         }, codecCallbackHandler)
@@ -2330,38 +2365,76 @@ class MediaCodecDecoderRenderer(
         framePacingController.joinThreads()
 
         // Wait for the renderer thread to shut down (sync mode only)
-        if (rendererThread != null) {
-            try {
-                rendererThread!!.join()
-            } catch (e: InterruptedException) {
-                e.printStackTrace()
-                Thread.currentThread().interrupt()
-            }
-        }
+        DecoderThreadShutdown.awaitTermination(rendererThread)
+        rendererThread = null
 
         // Close performance management
         perfBoostManager.close()
     }
 
     override fun cleanup() {
+        // setup() may fail before start()/stop(). Always close the callback
+        // ingress before releasing the codec, including that failure path.
+        prepareForStop()
+        decoderInputLock.closeAdmission()
         destroyPyrowaveDecoder()
         currentHdrMetadata = null
         dolbyVisionRoutingActive = false
-        if (videoDecoder != null) {
-            try {
-                videoDecoder!!.release()
-            } catch (e: Exception) {
-                // Ignore exceptions during shutdown
-                LimeLog.warning("Exception during decoder release: " + e.message)
-            }
+        // Async callbacks share the codec. Drain their HandlerThread before
+        // releasing the instance so no in-flight callback races release().
+        val callbackThread = codecCallbackThread
+        if (callbackThread === Thread.currentThread()) {
+            // A crash listener may synchronously request cleanup from a codec
+            // callback. Defer codec release until that callback returns.
+            codecCallbackHandler?.post { decoderInputLock.whenDrained(::releaseCodecResources) }
+            callbackThread.quitSafely()
+            return
         }
-        clearTimestampTracking()
+        val callbackStopped = retireCodecCallbackThread()
+        if (!callbackStopped) {
+            LimeLog.warning("Codec cleanup requested from its callback thread; deferring decoder release")
+            return
+        }
+        if (!decoderInputLock.stopAccepting(250L)) {
+            // The crash callback can run synchronously from inside a decoder
+            // submission. Do not join that caller against itself; retire the
+            // codec after its finally block releases the last input lease.
+            decoderInputLock.whenDrained(::releaseCodecResources)
+            return
+        }
+        releaseCodecResources()
+    }
 
-        // Stop codec callback thread (async mode)
-        if (codecCallbackThread != null) {
-            codecCallbackThread!!.quitSafely()
-            codecCallbackThread = null
+    private fun releaseCodecResources() {
+        decoderInputLock.withLock {
+            synchronized(codecRecoveryMonitor) {
+                configuredFormat = null
+                if (videoDecoder != null) {
+                    try {
+                        videoDecoder!!.release()
+                    } catch (e: Exception) {
+                        // Ignore exceptions during shutdown
+                        LimeLog.warning("Exception during decoder release: " + e.message)
+                    }
+                }
+            }
+            clearTimestampTracking()
+
+            // Stop codec callback thread (async mode)
+            videoDecoder = null
+            nextInputBuffer = null
+            nextInputBufferIndex = -1
+            availableInputBuffers?.clear()
         }
+    }
+
+    private fun retireCodecCallbackThread(timeoutMs: Long = 0L): Boolean {
+        val callbackThread = codecCallbackThread
+        callbackThread?.quitSafely()
+        if (!DecoderThreadShutdown.awaitTermination(callbackThread, timeoutMs)) return false
+        codecCallbackThread = null
+        codecCallbackHandler = null
+        return true
     }
 
     override fun setHdrMode(enabled: Boolean, hdrMetadata: ByteArray?) {
@@ -2736,6 +2809,23 @@ class MediaCodecDecoderRenderer(
 
     @Suppress("deprecation")
     private fun submitDecodeUnitWithMetadata(
+        decodeUnitData: ByteArray, decodeUnitLength: Int, decodeUnitType: Int,
+        frameNumber: Int, frameType: Int, frameHostProcessingLatency: Char,
+        receiveTimeUs: Long, enqueueTimeUs: Long, hostPresentationTimeUs: Long,
+        frameMetadata: ByteArray?,
+    ): Int {
+        if (!decoderInputLock.beginSubmission()) return MoonBridge.DR_OK
+        return try {
+            submitDecodeUnitLocked(decodeUnitData, decodeUnitLength, decodeUnitType, frameNumber,
+                frameType, frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs,
+                hostPresentationTimeUs, frameMetadata)
+        } finally {
+            decoderInputLock.endSubmission()
+        }
+    }
+
+    @Suppress("deprecation")
+    private fun submitDecodeUnitLocked(
         decodeUnitData: ByteArray, decodeUnitLength: Int, decodeUnitType: Int,
         frameNumber: Int, frameType: Int, frameHostProcessingLatency: Char,
         receiveTimeUs: Long, enqueueTimeUs: Long, hostPresentationTimeUs: Long,

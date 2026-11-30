@@ -3,6 +3,7 @@ package com.limelight.binding.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 
@@ -71,22 +72,26 @@ class PcmPassthroughRenderer(
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
             val bufferSize = maxOf(minBuf, bufferBytes)
 
-            val builder = AudioTrack.Builder()
-                .setAudioFormat(format)
-                .setAudioAttributes(attributes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(bufferSize)
+            track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val builder = AudioTrack.Builder()
+                    .setAudioFormat(format)
+                    .setAudioAttributes(attributes)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufferSize)
 
             // FLAG_LOW_LATENCY hint (API 26+).
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                } catch (_: Throwable) {
-                    // Optional hint; ignore if rejected.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    } catch (_: Throwable) {
+                        // Optional hint; ignore if rejected.
+                    }
                 }
+                builder.build()
+            } else {
+                AudioTrack(attributes, format, bufferSize, AudioTrack.MODE_STREAM,
+                    AudioManager.AUDIO_SESSION_ID_GENERATE)
             }
-
-            track = builder.build()
             systemAudioHaptics.attach(track!!)
             track!!.play()
             LimeLog.info("PcmPassthroughRenderer: PCM_S16 @${sampleRate} Hz, ${audioConfiguration.channelCount}ch, buffer=$bufferSize B")
@@ -134,7 +139,11 @@ class PcmPassthroughRenderer(
         try {
             var offset = 0
             while (offset < length) {
-                val written = t.write(audioData, offset, length - offset, AudioTrack.WRITE_BLOCKING)
+                val written = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    t.write(audioData, offset, length - offset, AudioTrack.WRITE_BLOCKING)
+                } else {
+                    t.write(audioData, offset, length - offset)
+                }
                 if (written <= 0) {
                     LimeLog.warning("PcmPassthroughRenderer.write returned $written")
                     break

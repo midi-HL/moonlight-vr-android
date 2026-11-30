@@ -124,9 +124,14 @@ internal class FramePacingController(
         outputBufferQueue.offer(-1)
     }
 
-    fun joinThreads() {
-        choreographerHandlerThread?.runCatching { join() }
-        surfaceFlingerThread?.runCatching { join() }
+    fun joinThreads(timeoutMs: Long = 0L): Boolean {
+        val choreographerStopped = DecoderThreadShutdown.awaitTermination(choreographerHandlerThread, timeoutMs)
+        val surfaceFlingerStopped = DecoderThreadShutdown.awaitTermination(surfaceFlingerThread, timeoutMs)
+        if (!choreographerStopped || !surfaceFlingerStopped) return false
+        choreographerHandlerThread = null
+        choreographerHandler = null
+        surfaceFlingerThread = null
+        return true
     }
 
     fun clearBuffers() {
