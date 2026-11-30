@@ -33,9 +33,21 @@ object DeveloperUnlockSettings {
         "pref_framegen_star_pending_verification_uri_complete"
     private const val LEGACY_PREF_STAR_PENDING_EXPIRES_AT_MS = "pref_framegen_star_pending_expires_at_ms"
     private const val LEGACY_PREF_STAR_PENDING_INTERVAL_SECONDS = "pref_framegen_star_pending_interval_seconds"
+    private val LEGACY_AUTH_AND_PENDING_KEYS = listOf(
+        LEGACY_PREF_STAR_UNLOCKED,
+        LEGACY_PREF_STAR_ACCESS_TOKEN,
+        LEGACY_PREF_STAR_USER_LOGIN,
+        LEGACY_PREF_STAR_VERIFIED_AT_MS,
+        LEGACY_PREF_STAR_PENDING_DEVICE_CODE,
+        LEGACY_PREF_STAR_PENDING_USER_CODE,
+        LEGACY_PREF_STAR_PENDING_VERIFICATION_URI,
+        LEGACY_PREF_STAR_PENDING_VERIFICATION_URI_COMPLETE,
+        LEGACY_PREF_STAR_PENDING_EXPIRES_AT_MS,
+        LEGACY_PREF_STAR_PENDING_INTERVAL_SECONDS
+    )
 
     fun migrateLegacyPrefs(prefs: SharedPreferences) {
-        if (!prefs.contains(LEGACY_PREF_STAR_UNLOCKED) && !prefs.contains(LEGACY_PREF_STAR_ACCESS_TOKEN)) {
+        if (LEGACY_AUTH_AND_PENDING_KEYS.none(prefs::contains)) {
             return
         }
 
@@ -86,12 +98,7 @@ object DeveloperUnlockSettings {
                 )
             }
 
-            remove(LEGACY_PREF_STAR_PENDING_DEVICE_CODE)
-            remove(LEGACY_PREF_STAR_PENDING_USER_CODE)
-            remove(LEGACY_PREF_STAR_PENDING_VERIFICATION_URI)
-            remove(LEGACY_PREF_STAR_PENDING_VERIFICATION_URI_COMPLETE)
-            remove(LEGACY_PREF_STAR_PENDING_EXPIRES_AT_MS)
-            remove(LEGACY_PREF_STAR_PENDING_INTERVAL_SECONDS)
+            LEGACY_AUTH_AND_PENDING_KEYS.forEach { remove(it) }
         }
     }
 

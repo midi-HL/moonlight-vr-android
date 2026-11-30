@@ -3,6 +3,7 @@ package com.limelight.preferences
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import com.limelight.utils.VrToast as Toast
 import androidx.core.content.edit
@@ -24,6 +25,14 @@ object GitHubDeviceAuthorization {
     @Synchronized
     fun clearCredentials(ctx: Context, expectedToken: String? = null): Boolean {
         val prefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+        return clearCredentials(prefs, expectedToken)
+    }
+
+    @Synchronized
+    internal fun clearCredentials(prefs: SharedPreferences, expectedToken: String? = null): Boolean {
+        // Migrate and consume any legacy source before clearing. Otherwise a later settings
+        // initialization could copy a revoked token back into the new preference keys.
+        DeveloperUnlockSettings.migrateLegacyPrefs(prefs)
         if (expectedToken != null && prefs.getString(DeveloperUnlockSettings.PREF_ACCESS_TOKEN, null) != expectedToken) return false
         prefs.edit {
             remove(DeveloperUnlockSettings.PREF_ACCESS_TOKEN)

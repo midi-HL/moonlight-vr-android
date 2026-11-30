@@ -71,16 +71,23 @@ object CacheHelper {
 
     @Throws(IOException::class)
     fun writeInputStreamToOutputStream(input: InputStream, out: OutputStream, maxLength: Long) {
+        require(maxLength >= 0L) { "Maximum stream size must not be negative" }
         var remaining = maxLength
         val buf = ByteArray(4096)
         var bytesRead: Int
 
         while (input.read(buf).also { bytesRead = it } != -1) {
-            remaining -= bytesRead
-            if (remaining <= 0) {
+            if (bytesRead.toLong() > remaining) {
                 throw IOException("Stream exceeded max size")
             }
             out.write(buf, 0, bytesRead)
+            remaining -= bytesRead
+            if (remaining == 0L) {
+                if (input.read() != -1) {
+                    throw IOException("Stream exceeded max size")
+                }
+                return
+            }
         }
     }
 

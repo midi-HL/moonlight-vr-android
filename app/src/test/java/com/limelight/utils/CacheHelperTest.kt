@@ -1,6 +1,8 @@
 package com.limelight.utils
 
 import java.io.File
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,5 +83,32 @@ class CacheHelperTest {
                 File(root, "cache.bin").canonicalFile
             )
         )
+    }
+
+    @Test
+    fun streamAtMaximumSizeIsAcceptedAndFullyWritten() {
+        val input = ByteArray(8192) { it.toByte() }
+        val output = ByteArrayOutputStream()
+
+        CacheHelper.writeInputStreamToOutputStream(
+            ByteArrayInputStream(input),
+            output,
+            input.size.toLong()
+        )
+
+        assertEquals(input.toList(), output.toByteArray().toList())
+    }
+
+    @Test
+    fun streamOverMaximumSizeIsRejected() {
+        val input = ByteArray(8193) { it.toByte() }
+
+        assertThrows(java.io.IOException::class.java) {
+            CacheHelper.writeInputStreamToOutputStream(
+                ByteArrayInputStream(input),
+                ByteArrayOutputStream(),
+                8192L
+            )
+        }
     }
 }
