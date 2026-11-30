@@ -2870,6 +2870,8 @@ class StreamSettings : ThemedAppCompatActivity() {
             settingsChoiceGeneration++
             settingsChoiceDialog?.dismiss()
             settingsChoiceDialog = null
+            developerDeviceCodeDialog?.dismiss()
+            developerDeviceCodeDialog = null
             navigationGeneration++
             listView.viewTreeObserver.takeIf { it.isAlive }
                 ?.removeOnWindowFocusChangeListener(navigationWindowFocusListener)
@@ -4650,7 +4652,7 @@ class StreamSettings : ThemedAppCompatActivity() {
                             }
                         developerPendingDeviceCode = deviceCode
                         activity?.runOnUiThread {
-                            if (isAdded) showDeveloperDeviceCodeDialog(deviceCode)
+                            if (isAdded && !settingsChoiceViewDestroyed) showDeveloperDeviceCodeDialog(deviceCode)
                         }
                         developerUnlockVerificationRunning = false
                     }
@@ -4666,6 +4668,7 @@ class StreamSettings : ThemedAppCompatActivity() {
         }
 
         private fun pollDeveloperPendingDeviceCode(showPendingToast: Boolean) {
+            if (!isAdded || settingsChoiceViewDestroyed) return
             val ctx = requireContext().applicationContext
             val deviceCode = developerPendingDeviceCode
                 ?: GitHubDeviceAuthorization.loadPendingDeviceCode(ctx)
@@ -4750,7 +4753,9 @@ class StreamSettings : ThemedAppCompatActivity() {
             action: () -> Unit
         ) {
             activity?.runOnUiThread {
-                if (isAdded && developerPendingDeviceCode?.deviceCode == deviceCode.deviceCode) {
+                if (isAdded && !settingsChoiceViewDestroyed &&
+                    developerPendingDeviceCode?.deviceCode == deviceCode.deviceCode
+                ) {
                     action()
                 }
             }
@@ -4772,8 +4777,11 @@ class StreamSettings : ThemedAppCompatActivity() {
         }
 
         private fun showDeveloperDeviceCodeDialog(deviceCode: GitHubStarVerifier.DeviceCode) {
+            if (!isAdded || settingsChoiceViewDestroyed) return
+            val ctx = requireContext()
+            val appContext = ctx.applicationContext
             developerDeviceCodeDialog?.dismiss()
-            GitHubDeviceAuthorization.copyDeviceCodeToClipboard(requireContext(), deviceCode)
+            GitHubDeviceAuthorization.copyDeviceCodeToClipboard(ctx, deviceCode)
             val dialog = appDialogBuilder()
                 .setTitle(
                     if (deviceCode.scope == GitHubStarVerifier.OAuthScope.CROWN_STORE_PUBLISH) {
@@ -4797,17 +4805,18 @@ class StreamSettings : ThemedAppCompatActivity() {
                 .setNeutralButton(R.string.action_developer_check_authorization, null)
                 .setNegativeButton(android.R.string.cancel) { _, _ ->
                     developerUnlockVerificationRunning = false
-                    clearDeveloperPendingDeviceCode(requireContext().applicationContext)
+                    clearDeveloperPendingDeviceCode(appContext)
                 }
                 .setOnCancelListener {
                     developerUnlockVerificationRunning = false
-                    clearDeveloperPendingDeviceCode(requireContext().applicationContext)
+                    clearDeveloperPendingDeviceCode(appContext)
                 }
                 .create()
             dialog.setOnShowListener {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    if (!isAdded || settingsChoiceViewDestroyed) return@setOnClickListener
                     GitHubDeviceAuthorization.copyDeviceCodeToClipboard(
-                        requireContext(),
+                        ctx,
                         deviceCode,
                         showToast = false
                     )
@@ -4841,7 +4850,7 @@ class StreamSettings : ThemedAppCompatActivity() {
                 "GitHub star verification completed: starred=${starCheck.starred}, login=${starCheck.login ?: "unknown"}"
             )
             activity?.runOnUiThread {
-                if (!isAdded) {
+                if (!isAdded || settingsChoiceViewDestroyed) {
                     return@runOnUiThread
                 }
                 if (developerDeviceCodeDialog === dialogToDismiss) {
@@ -4871,7 +4880,7 @@ class StreamSettings : ThemedAppCompatActivity() {
             clearDeveloperPendingDeviceCode(ctx)
             Log.w("DeveloperUnlock", "GitHub star verification failed: $message")
             activity?.runOnUiThread {
-                if (isAdded) {
+                if (isAdded && !settingsChoiceViewDestroyed) {
                     Toast.makeText(
                         requireContext(),
                         getString(R.string.toast_developer_verification_failed, message),
@@ -4917,39 +4926,17 @@ class StreamSettings : ThemedAppCompatActivity() {
             }
 
             val targetFile = File(targetDir, "Lossless.dll")
-            var copied = false
-            var lastError: Exception? = null
-            repeat(5) { attempt ->
-                try {
-                    ctx.contentResolver.openInputStream(sourceUri)?.use { input ->
-                        targetFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    } ?: throw IOException(ctx.getString(R.string.error_framegen_dll_open_failed))
-
-                    if (targetFile.exists() && targetFile.length() > 0L) {
-                        copied = true
-                        return@repeat
-                    }
-                } catch (e: Exception) {
-                    lastError = e
-                    Log.w("Framegen", "stage Lossless.dll attempt ${attempt + 1}/5 failed", e)
-                }
-
-                if (!copied && attempt < 4) {
-                    Thread.sleep(120)
-                }
-            }
-
-            if (!copied) {
-                throw IOException(lastError?.message ?: ctx.getString(R.string.error_framegen_dll_open_failed))
-            }
-
-            if (!targetFile.exists() || targetFile.length() <= 0L) {
-                throw IOException(ctx.getString(R.string.error_framegen_dll_empty))
-            }
-
-            return targetFile
+            return FramegenDllStager.stage(
+                destination = targetFile,
+                openSource = {
+                    ctx.contentResolver.openInputStream(sourceUri)
+                        ?: throw IOException(ctx.getString(R.string.error_framegen_dll_open_failed))
+                },
+                replace = { temporary, destination ->
+                    android.system.Os.rename(temporary.absolutePath, destination.absolutePath)
+                },
+                emptyFileError = { IOException(ctx.getString(R.string.error_framegen_dll_empty)) },
+            )
         }
     }
 

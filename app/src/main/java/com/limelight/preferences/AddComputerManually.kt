@@ -113,15 +113,9 @@ class AddComputerManually : ThemedActivity() {
                     val targetAddrBytes = targetAddress.address
                     val ifaceAddrBytes = addr.address.address
 
-                    var addressMatches = true
-                    for (i in 0 until addr.networkPrefixLength) {
-                        if ((ifaceAddrBytes[i / 8].toInt() and (1 shl (i % 8))) != (targetAddrBytes[i / 8].toInt() and (1 shl (i % 8)))) {
-                            addressMatches = false
-                            break
-                        }
-                    }
-
-                    if (addressMatches) {
+                    if (AddressPrefixMatcher.matches(
+                            ifaceAddrBytes, targetAddrBytes, addr.networkPrefixLength.toInt()
+                        )) {
                         return false
                     }
                 }
