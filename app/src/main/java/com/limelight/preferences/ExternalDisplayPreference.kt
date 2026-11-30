@@ -45,13 +45,11 @@ class ExternalDisplayPreference : CheckBoxPreference {
             } else {
                 summary = context.getString(R.string.summary_external_display_not_detected)
                 isEnabled = false
-                isChecked = false
             }
         } catch (e: Exception) {
             Log.w("ExternalDisplay", "Failed to detect external display", e)
             summary = context.getString(R.string.summary_external_display_detection_failed)
             isEnabled = false
-            isChecked = false
         }
     }
 }

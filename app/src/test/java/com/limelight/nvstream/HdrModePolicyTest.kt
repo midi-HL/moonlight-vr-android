@@ -37,6 +37,31 @@ class HdrModePolicyTest {
     }
 
     @Test
+    fun decoderTransferUsesTheHlgBaseForHlgClientSelections() {
+        for (mode in intArrayOf(
+            MoonBridge.HDR_MODE_HLG,
+            MoonBridge.HDR_MODE_DOLBY_VISION_84,
+            MoonBridge.HDR_MODE_VIVID_HLG,
+        )) {
+            assertTrue("HLG base transfer for client mode $mode", HdrModePolicy.isHlgBaseLayer(mode))
+        }
+    }
+
+    @Test
+    fun decoderTransferDoesNotClassifyPqOrSdrSelectionsAsHlg() {
+        for (mode in intArrayOf(
+            MoonBridge.HDR_MODE_SDR,
+            MoonBridge.HDR_MODE_HDR10,
+            MoonBridge.HDR_MODE_HDR10_PLUS,
+            MoonBridge.HDR_MODE_DOLBY_VISION,
+            MoonBridge.HDR_MODE_VIVID_PQ,
+            99,
+        )) {
+            assertFalse("Non-HLG base transfer for client mode $mode", HdrModePolicy.isHlgBaseLayer(mode))
+        }
+    }
+
+    @Test
     fun unknownModeCannotEscapeIntoTheNativeProtocol() {
         assertFalse(HdrModePolicy.isPqMode(99))
         assertEquals(MoonBridge.HDR_MODE_SDR, HdrModePolicy.toProtocolMode(99))

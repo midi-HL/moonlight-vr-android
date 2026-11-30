@@ -23,6 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 
 /** Exercises the real same-device backup API; no package is written to disk. */
 @RunWith(AndroidJUnit4::class)
@@ -77,6 +80,31 @@ class ConfigurationBackupRoundTripTest {
             }
             instrumentation.waitForIdleSync()
         }
+    }
+
+    @Test
+    fun manualRestoreDoesNotMutatePreferencesWhileAutomaticSyncOwnsTheLock() {
+        val manager = ConfigurationSyncManager(context)
+        val saved = listOf(Resolution(1920, 1080))
+        val current = listOf(Resolution(2560, 1440))
+        CustomResolutionsStore.save(context, saved)
+        val backup = JSONObject(manager.exportSyncPackage()).apply {
+            put("sections", JSONObject().put("customResolutions",
+                getJSONObject("sections").getJSONObject("customResolutions")))
+        }.toString()
+        CustomResolutionsStore.save(context, current)
+        val lockDirectory = File(context.filesDir, "config-sync").apply { mkdirs() }
+        RandomAccessFile(File(lockDirectory, "sync.lock"), "rw").use { file ->
+            file.channel.lock().use {
+                var busy = false
+                try { manager.importSyncPackage(backup) }
+                catch (_: IOException) { busy = true }
+                assertTrue("Restore must join the automatic sync exclusion domain", busy)
+                assertEquals(current, CustomResolutionsStore.load(context))
+            }
+        }
+        manager.importSyncPackage(backup)
+        assertEquals(saved, CustomResolutionsStore.load(context))
     }
 
     @Test

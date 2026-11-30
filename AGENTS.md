@@ -40,6 +40,10 @@
 
 ## 固定闭环、审查与发布流程（用户已确认）
 
+穿戴端范围已由用户明确为现有六个机型：Band9、Band10、Band Pro、圆形表、Redmi Watch、Redmi Watch4，交付 normal/JSC 共12 RPK；不是另建小米手环6应用。六端用本机 AIoT 工具链编译并验证源码快照、签名、版本、CRC、大小和 SHA-256。Android 同步器（插件 Android）仍用 GitHub Actions 编译并下载匹配当前提交的 APK；runner启动前失败不算构建，不用旧版本冒充新版。Moonlight 本地 Gradle禁令不变。
+
+Release核验必须同时解析实际 git tag commit 和 targetCommitish；仅修改 Release 的 target 字段不等于移动已存在的 tag。错误旧 tag 留证，最终使用新的唯一 tag，先明确绑定完整最终 SHA，再上传和下载逐文件核验。
+
 1. 按需求台账回读代码和真实调用链，确认每个故障的触发、预期和现状；实现修复并增加有意义的回归覆盖。
 2. 持续完成修复与测试闭环：失败就定位原因、修复并重跑相关测试，不能因一次失败或长任务接续停止。
 3. 主代理审查所有目标改动的完整 diff、邻接调用链、测试隔离和资源清理。对未提交用户改动逐项保留，不重置工作区。

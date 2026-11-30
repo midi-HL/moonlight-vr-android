@@ -1,5 +1,11 @@
 # Moonlight VR 需求、缺陷与长期交接基线
 
+## 2026-12-01 执行状态修订
+
+动态状态以 TASK_STATE 顶部及当前 Git/CI 为准。33d5da98 已有匹配 Actions 46457200512 与严格产物收据，1601 JVM（0失败/错误，1跳过）。新发现的配置同步、HDR base transfer 与设置持久化候选正在下一轮修复/回归，整体代码/UI审查仍partial，设备instrumentation/串流未执行。
+
+Android同步器仓库 midi-HL/wrist-browser-connector-agent 当前868e30c858ad，运行46481544496仍被账户付款/支出额度挡在runner启动前，无当前APK。现有六款穿戴机型12个RPK在本轮已本机构建并再次验证源码和签名；用户已确认六机型含义，不另建Band6。最终交付需要同时报告这一外部构建阻塞与实际产物，不用旧APK替代。
+
 ## 2026-11-29 接续修订
 
 执行状态以 ../TASK_STATE.md 顶部最新状态为准。Actions 46164075279 已完成 success，匹配 84fb74c045a422f3aa2e6cac8cc6e48a7ea2654e：1486 JVM、0 failures/errors、1 skipped；lint 0 errors、453 warnings、5 hints。此前“执行中”描述均为历史快照。此后输入所有权、Toast 生命周期、数据库迁移、简繁中文动作数组、Crown Store 异步/预览绑定、诊断多手柄来源与手册片段修复尚待新提交 CI。

@@ -45,6 +45,24 @@ class ColorRangePolicyTest {
     }
 
     @Test
+    fun dolbyVision84FallbackUsesHlgDataSpaceForBothRanges() {
+        assertEquals(
+            MoonBridge.DATASPACE_BT2020_HLG_LIMITED,
+            ColorRangePolicy.hdrDataSpace(
+                MoonBridge.HDR_MODE_DOLBY_VISION_84,
+                MoonBridge.COLOR_RANGE_LIMITED,
+            ),
+        )
+        assertEquals(
+            MoonBridge.DATASPACE_BT2020_HLG_FULL,
+            ColorRangePolicy.hdrDataSpace(
+                MoonBridge.HDR_MODE_DOLBY_VISION_84,
+                MoonBridge.COLOR_RANGE_FULL,
+            ),
+        )
+    }
+
+    @Test
     fun pqDataSpaceFollowsTheRequestedRange() {
         assertEquals(
             MoonBridge.DATASPACE_BT2020_PQ_LIMITED,

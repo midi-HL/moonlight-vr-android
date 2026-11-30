@@ -13,6 +13,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.preference.PreferenceManager
 import com.limelight.binding.audio.MicrophoneButtonPreferences
+import com.limelight.binding.crypto.AndroidCryptoProvider
 import com.limelight.binding.input.virtual_controller.OscSettingsButtonStore
 import com.limelight.binding.input.virtual_controller.VirtualControllerConfigurationLoader
 import com.limelight.ui.FloatBallPreferences
@@ -330,8 +331,14 @@ class ConfigurationSyncManager(private val context: Context) {
         )
     }
 
-    @Throws(JSONException::class)
+    @Throws(JSONException::class, IOException::class)
     fun importSyncPackage(syncPackage: String, password: String? = null): ImportResult {
+        val processLock = acquireProcessSyncLock()
+            ?: throw IOException("Configuration sync is busy; retry importing the backup")
+        return processLock.use { importSyncPackageLocked(syncPackage, password) }
+    }
+
+    private fun importSyncPackageLocked(syncPackage: String, password: String? = null): ImportResult {
         val root = parseAndValidateRoot(resolvePlainSyncPackage(syncPackage, password))
         ensureBackupMatchesThisDevice(root)
         val sections = root.optJSONObject(KEY_SECTIONS)
@@ -420,7 +427,9 @@ class ConfigurationSyncManager(private val context: Context) {
         )
 
         val crownResult = importCrownProfiles(sections.optJSONArray(SECTION_CROWN_PROFILES))
-        val pairingResult = importPairingState(sections.optJSONObject(SECTION_PAIRING))
+        val pairingResult = AndroidCryptoProvider.withIdentityFiles {
+            importPairingState(sections.optJSONObject(SECTION_PAIRING))
+        }
 
         // Restoring an old backup can reintroduce legacy values after this device's
         // initial migration. Normalize before refreshed preference views read them.
@@ -601,7 +610,7 @@ class ConfigurationSyncManager(private val context: Context) {
             val externalPackage = mergeSyncPackages(externalPackages.map { it.syncPackage })
             val externalHash = syncContentHash(externalPackage)
             if (!hasKnownExternalSyncBaseline()) {
-                val importResult = importSyncPackage(externalPackage)
+                val importResult = importSyncPackageLocked(externalPackage)
                 val adoptedPackage = exportSyncPackage()
                 val adoptedHash = syncContentHash(adoptedPackage)
                 writeLocalSnapshot(adoptedPackage)
@@ -639,7 +648,7 @@ class ConfigurationSyncManager(private val context: Context) {
             var pairingItemsImported = 0
             var pairingItemsFailed = 0
             if (applyMerged) {
-                val importResult = importSyncPackage(mergedPackage)
+                val importResult = importSyncPackageLocked(mergedPackage)
                 pairingItemsImported = importResult.pairingItemsImported
                 pairingItemsFailed = importResult.pairingItemsFailed
             }
@@ -684,9 +693,11 @@ class ConfigurationSyncManager(private val context: Context) {
 
         val randomAccessFile = RandomAccessFile(File(lockDirectory, SYNC_LOCK_FILE_NAME), "rw")
         val lock = try {
-            randomAccessFile.channel.tryLock()
-        } catch (_: OverlappingFileLockException) {
-            null
+            try { randomAccessFile.channel.tryLock() }
+            catch (_: OverlappingFileLockException) { null }
+        } catch (e: Exception) {
+            randomAccessFile.close()
+            throw e
         }
 
         if (lock == null) {
@@ -802,7 +813,7 @@ class ConfigurationSyncManager(private val context: Context) {
     fun externalSnapshotInfo(): ExternalSnapshotInfo {
         val treeUri = externalSyncTreeUri(context)
             ?: return ExternalSnapshotInfo(false, 0L, 0L, DEFAULT_FILE_NAME)
-        val snapshotUri = findExternalSnapshotDocument(treeUri, DEFAULT_FILE_NAME)
+        val snapshotUri = runCatching { findExternalSnapshotDocument(treeUri, DEFAULT_FILE_NAME) }.getOrNull()
             ?: return ExternalSnapshotInfo(false, 0L, 0L, DEFAULT_FILE_NAME)
         return queryExternalSnapshotInfo(snapshotUri)
     }
@@ -827,9 +838,10 @@ class ConfigurationSyncManager(private val context: Context) {
 
         val packages = LinkedHashMap<String, ExternalSyncPackageRecord>()
         val externalPassword = loadExternalSyncPassword(context)
-        for (document in documents.sortedBy { it.displayName }) {
-            val rawSyncPackage = runCatching { readExternalDocumentText(document.uri) }.getOrNull()
-                ?: continue
+        val candidates = ConfigurationSnapshotFiles.readAll(documents.sortedBy { it.displayName }) { document ->
+            readExternalDocumentText(document.uri)
+        }
+        for ((_, rawSyncPackage) in candidates) {
             val encrypted = isEncryptedSyncPackage(rawSyncPackage)
             val syncPackage = try {
                 resolvePlainSyncPackage(rawSyncPackage, externalPassword)
@@ -872,33 +884,20 @@ class ConfigurationSyncManager(private val context: Context) {
             throw IOException("Unable to create local snapshot directory: ${directory.absolutePath}")
         }
 
-        val tempFile = File(directory, "${file.name}.tmp")
-        try {
-            tempFile.writeText(syncPackage, Charsets.UTF_8)
-            if (file.exists() && !file.delete()) {
-                throw IOException("Unable to replace local snapshot: ${file.absolutePath}")
-            }
-            if (!tempFile.renameTo(file)) {
-                tempFile.copyTo(file, overwrite = true)
-                tempFile.delete()
-            }
+        ConfigurationSnapshotFiles.replace(file, syncPackage.toByteArray(Charsets.UTF_8))
 
-            val writtenAt = System.currentTimeMillis()
-            PreferenceManager.getDefaultSharedPreferences(context)
-                .edit()
-                .putLong(PREF_LAST_LOCAL_SNAPSHOT_AT, writtenAt)
-                .apply()
+        val writtenAt = System.currentTimeMillis()
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit()
+            .putLong(PREF_LAST_LOCAL_SNAPSHOT_AT, writtenAt)
+            .apply()
 
-            return LocalSnapshotInfo(
-                file = file,
-                exists = true,
-                updatedAt = file.lastModified().takeIf { it > 0L } ?: writtenAt,
-                sizeBytes = file.length()
-            )
-        } catch (e: Exception) {
-            tempFile.delete()
-            throw e
-        }
+        return LocalSnapshotInfo(
+            file = file,
+            exists = true,
+            updatedAt = file.lastModified().takeIf { it > 0L } ?: writtenAt,
+            sizeBytes = file.length()
+        )
     }
 
     private fun openOrCreateExternalDocument(
@@ -948,11 +947,15 @@ class ConfigurationSyncManager(private val context: Context) {
             )
 
             val documents = mutableListOf<ExternalDocument>()
-            context.contentResolver.query(childDocumentsUri, projection, null, null, null)?.use { cursor ->
+            val cursor = context.contentResolver.query(childDocumentsUri, projection, null, null, null)
+                ?: throw IOException("Unable to query external sync directory")
+            cursor.use {
                 val documentIdColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val displayNameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                if (displayNameColumn < 0 || documentIdColumn < 0) {
+                    throw IOException("External sync directory omitted required document columns")
+                }
                 while (cursor.moveToNext()) {
-                    if (displayNameColumn < 0 || documentIdColumn < 0) continue
                     val displayName = cursor.getString(displayNameColumn) ?: continue
                     if (isExternalSyncPackageFile(displayName)) {
                         documents += ExternalDocument(
@@ -967,8 +970,8 @@ class ConfigurationSyncManager(private val context: Context) {
             }
 
             documents
-        } catch (_: Exception) {
-            emptyList()
+        } catch (e: Exception) {
+            throw IOException("Unable to list external sync snapshots", e)
         }
     }
 
@@ -1660,14 +1663,16 @@ class ConfigurationSyncManager(private val context: Context) {
             manager.close()
         }
 
-        readPrivateFileText(UNIQUE_ID_FILE_NAME)?.let {
-            pairing.put(KEY_PAIRING_UNIQUE_ID, it)
-        }
-        readPrivateFileBase64(CLIENT_CERTIFICATE_FILE_NAME)?.let {
-            pairing.put(KEY_PAIRING_CLIENT_CERTIFICATE, it)
-        }
-        readPrivateFileBase64(CLIENT_PRIVATE_KEY_FILE_NAME)?.let {
-            pairing.put(KEY_PAIRING_CLIENT_PRIVATE_KEY, it)
+        AndroidCryptoProvider.withIdentityFiles {
+            readPrivateFileText(UNIQUE_ID_FILE_NAME)?.let {
+                pairing.put(KEY_PAIRING_UNIQUE_ID, it)
+            }
+            readPrivateFileBase64(CLIENT_CERTIFICATE_FILE_NAME)?.let {
+                pairing.put(KEY_PAIRING_CLIENT_CERTIFICATE, it)
+            }
+            readPrivateFileBase64(CLIENT_PRIVATE_KEY_FILE_NAME)?.let {
+                pairing.put(KEY_PAIRING_CLIENT_PRIVATE_KEY, it)
+            }
         }
 
         return pairing
@@ -1894,15 +1899,7 @@ class ConfigurationSyncManager(private val context: Context) {
 
     private fun writePrivateFileBytes(fileName: String, bytes: ByteArray) {
         val file = File(context.filesDir, fileName)
-        val tempFile = File(context.filesDir, "$fileName.tmp")
-        tempFile.writeBytes(bytes)
-        if (file.exists() && !file.delete()) {
-            throw IOException("Unable to replace private file: $fileName")
-        }
-        if (!tempFile.renameTo(file)) {
-            tempFile.copyTo(file, overwrite = true)
-            tempFile.delete()
-        }
+        ConfigurationSnapshotFiles.replace(file, bytes)
     }
 
     private fun isValidUniqueId(uniqueId: String): Boolean {

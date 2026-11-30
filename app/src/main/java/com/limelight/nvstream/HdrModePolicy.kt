@@ -22,6 +22,10 @@ internal object HdrModePolicy {
         hdrMode == MoonBridge.HDR_MODE_HDR10 || isHdr10PlusMode(hdrMode) ||
             hdrMode == MoonBridge.HDR_MODE_DOLBY_VISION
 
+    /** The base transfer is unchanged when dynamic metadata cannot be negotiated. */
+    fun isHlgBaseLayer(hdrMode: Int): Boolean =
+        toProtocolMode(hdrMode) == MoonBridge.HDR_MODE_HLG
+
     fun shouldRequestHdr10Plus(
         hdrEnabled: Boolean,
         hdrMode: Int,

@@ -2,27 +2,25 @@ package com.limelight.preferences
 
 import android.content.Context
 import androidx.preference.ListPreference
-import androidx.preference.Preference
 import android.util.AttributeSet
 
 class PerfOverlayOrientationPreference : ListPreference {
     constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int, defStyleRes: Int) :
-        super(context, attrs, defStyleAttr, defStyleRes) { init() }
+        super(context, attrs, defStyleAttr, defStyleRes)
 
     constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) :
-        super(context, attrs, defStyleAttr) { init() }
+        super(context, attrs, defStyleAttr)
 
     constructor(context: Context, attrs: AttributeSet?) :
-        super(context, attrs) { init() }
+        super(context, attrs)
 
     constructor(context: Context) :
-        super(context) { init() }
+        super(context)
 
-    private fun init() {
-        onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ ->
-            updatePositionPreference()
-            true
-        }
+    override fun setValue(value: String?) {
+        // The change listener runs before persistence; the dependent list reads storage.
+        super.setValue(value)
+        updatePositionPreference()
     }
 
     private fun updatePositionPreference() {

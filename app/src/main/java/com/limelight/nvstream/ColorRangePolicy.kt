@@ -19,7 +19,7 @@ internal object ColorRangePolicy {
 
     fun hdrDataSpace(hdrMode: Int, colorRange: Int): Int {
         val fullRange = isFullRange(colorRange)
-        return if (hdrMode == MoonBridge.HDR_MODE_HLG) {
+        return if (HdrModePolicy.isHlgBaseLayer(hdrMode)) {
             if (fullRange) {
                 MoonBridge.DATASPACE_BT2020_HLG_FULL
             } else {

@@ -220,6 +220,8 @@ class AndroidCryptoProvider(c: Context) : LimelightCryptoProvider {
 
     companion object {
         private val globalCryptoLock = Any()
+        /** Coordinate backup restore/export with certificate reads and startup generation. */
+        internal fun <T> withIdentityFiles(action: () -> T): T = synchronized(globalCryptoLock, action)
         private val bcProvider = BouncyCastleProvider()
     }
 }

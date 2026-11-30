@@ -1087,7 +1087,9 @@ class MediaCodecDecoderRenderer(
                 // HDR 10-bit: set BT.2020 color standard and transfer function.
                 // Many decoders fail to auto-detect from VUI/SEI, causing dark/crushed colors.
                 videoFormat.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
-                if (prefs.hdrMode == MoonBridge.HDR_MODE_HLG) {
+                // Client selections such as Dolby Vision 8.4 use an HLG base layer.
+                // Configure the decoder with the same base transfer negotiated on the host.
+                if (HdrModePolicy.isHlgBaseLayer(prefs.hdrMode)) {
                     videoFormat.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
                     // Request pass-through to prevent internal tone-mapping on some decoders
                     videoFormat.setInteger("color-transfer-request", MediaFormat.COLOR_TRANSFER_HLG)

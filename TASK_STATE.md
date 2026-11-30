@@ -1,5 +1,17 @@
 # 当前任务状态
 
+## 2026-12-01 最新实时接续（覆盖后文历史快照）
+
+ACTIVE。当前已验证基线 HEAD 为 33d5da98835f66f95f1062c62678ff41abc514d1，匹配 Actions 46457200512 success；严格收据在 ../audit_reports/delivery-receipt-46457200512-final/receipt.json，1601 JVM/0 failures/0 errors/1 skipped。此后的 dirty 候选尚待新提交 Actions，旧绿灯不覆盖。未知 .reviewnames.txt 保留。
+
+本批候选：DV84/Vivid-HLG 的 decoder transfer/dataspace 统一到协议 HLG base；配置同步 SAF 读取失败中止写回、公开手动恢复加入同一文件锁、快照/身份文件使用唯一 staging+保留旧文件的替换流程、证书预热与恢复/导出共享锁；浮层方向切换刷新位置项顺序修复；暂时缺少外屏时保留用户启用选择。新增 JVM 文件 I/O 故障/并发回归与 Android 偏好/锁行为用例。Android 用例只待 CI 编译，不记为运行通过。
+
+全项目直接语义审查继续，UI/core/input/AV 均有未读或部分读取范围，整体仍 partial。Native/AV 四项 P2（音轨重复恢复、通信麦克风 input key、外屏 holder 销毁归属及捕获目标）交给 review_native_root 按已保存 assignment 实现。共享 MuMu 与实体设备不操作。
+
+用户确认穿戴端为现有六个机型，共 normal/JSC 12 RPK，不新建 Band 6 工程。本轮本机构建 final_20261130r2 的源码绑定复核及包体验证再次通过：12包、1524文件摘要、36项变异检查。同步器当前 868e30c858adaa93ecbc7503800a4e22a0975df2 的重试 Actions 46481544496 仍因账户付款/支出额度在 runner 分配前失败，steps=[]、无新版APK；不得用旧包代替。
+
+Release vr-review-20261201-33d5da98835f 的 targetCommitish 虽写33d5da，但实际 tag ref 是 d64817b4eb99f2b95aa0070e953ebb9b3390f816；不作为最终版本。下一步：自审本批 diff→精确提交/推送 vr-target→匹配SHA Actions→回收独立审查/继续确认修复→最终CI及新的唯一正确tag Release→下载校验→满足门禁后限定清理。当前清理0。
+
 ## 最新接续状态（2026-11-30；优先于下列历史快照）
 
 ACTIVE。本轮已完整读取外层《交接文档-Moonlight-VR-2026-11-30.md》、项目约束与工作日志，实时 HEAD 为 717a52a756371c261e8c8cabb76aad032bf50447，分支 codex/vr-audit-modern-controls；vr-target 的最新 vr-build 仍为 46221882485/success。原始 receipt 确认 1516 JVM（0 failures/errors，1 skipped）及 9 条新增 lint warning，严格交付未通过。
