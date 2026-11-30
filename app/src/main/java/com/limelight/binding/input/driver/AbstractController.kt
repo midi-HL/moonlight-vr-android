@@ -52,6 +52,12 @@ abstract class AbstractController(
         }
     }
 
+    protected fun recordStopFailure(error: Throwable) {
+        synchronized(this) {
+            if (transportReleaseFailure == null) transportReleaseFailure = error
+        }
+    }
+
     fun stopWithResult(onStopped: (Result<Unit>) -> Unit) {
         val delivered = java.util.concurrent.atomic.AtomicBoolean()
         fun complete(result: Result<Unit>) {

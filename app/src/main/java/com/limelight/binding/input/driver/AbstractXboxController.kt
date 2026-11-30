@@ -22,7 +22,8 @@ abstract class AbstractXboxController(
 ) : AbstractController(deviceId, listener, device.vendorId, device.productId) {
 
     private var inputThread: Thread? = null
-    private var stopped = false
+    @Volatile private var stopped = false
+    private val stopLifecycle = ControllerStopLifecycle()
     private val claimedInterfaces = mutableListOf<UsbInterface>()
 
     protected var inEndpt: UsbEndpoint? = null
@@ -135,11 +136,17 @@ abstract class AbstractXboxController(
         }
     }
 
-    override fun stop() {
-        synchronized(this) {
-            if (stopped) return
-            stopped = true
-        }
+    override fun stop() = stopAndThen {}
+
+    override fun stopAndThen(onStopped: () -> Unit) = stopLifecycle.stop({ failure ->
+        failure?.let(::recordStopFailure)
+        onStopped()
+    }) {
+        stopped = true
+        performStop()
+    }
+
+    private fun performStop() {
 
         // Cancel any rumble effects
         runCatching { rumble(0, 0) }.onFailure {

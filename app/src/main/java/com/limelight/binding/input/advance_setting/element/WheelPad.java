@@ -94,6 +94,7 @@ public class WheelPad extends Element {
     private boolean alignSegmentEdge;
     // 用于追踪当前悬停的组按键，以实现子按键预览
     private GroupButton hoveredGroupButton = null;
+    private List<ElementController.SendEventHandler> directModeHandlers = new ArrayList<>();
 
     private SuperPageLayout wheelPadPage;
     private NumberSeekbar centralXNumberSeekbar;
@@ -695,27 +696,50 @@ public class WheelPad extends Element {
                     invalidate();
                 }
                 break;
+            case MotionEvent.ACTION_CANCEL:
+                resetWheelInteraction();
+                break;
         }
+    }
+
+    private void resetWheelInteraction() {
+        isWheelActive = false;
+        activeIndex = -1;
+        hoveredGroupButton = null;
+        updateSendingState();
+        invalidate();
+    }
+
+    @Override
+    public void onModeChanged(ElementController.Mode newMode) {
+        resetWheelInteraction();
+    }
+
+    @Override
+    protected void releaseLatchedInput() {
+        resetWheelInteraction();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        resetWheelInteraction();
+        super.onDetachedFromWindow();
     }
 
     private void updateSendingState() {
         if (activeIndex != lastActiveIndex) {
             // --- 释放上一个 ---
-            if (lastActiveIndex != -1 && lastActiveIndex < segmentValues.size()) {
-                String lastValue = segmentValues.get(lastActiveIndex);
-                // 即时获取 handlers
-                List<ElementController.SendEventHandler> lastHandlers = getHandlersForValueNow(lastValue);
-                for (int i = lastHandlers.size() - 1; i >= 0; i--) {
-                    lastHandlers.get(i).sendEvent(false);
-                }
+            for (int i = directModeHandlers.size() - 1; i >= 0; i--) {
+                directModeHandlers.get(i).sendEvent(false);
             }
+            directModeHandlers = new ArrayList<>();
 
             // --- 按下新的 ---
             if (activeIndex != -1 && activeIndex < segmentValues.size()) {
                 String activeValue = segmentValues.get(activeIndex);
                 // 即时获取 handlers
-                List<ElementController.SendEventHandler> activeHandlers = getHandlersForValueNow(activeValue);
-                for (ElementController.SendEventHandler handler : activeHandlers) {
+                directModeHandlers = getHandlersForValueNow(activeValue);
+                for (ElementController.SendEventHandler handler : directModeHandlers) {
                     handler.sendEvent(true);
                 }
             }
@@ -1224,6 +1248,7 @@ public class WheelPad extends Element {
     }
 
     protected void setCenterText(String text) {
+        resetWheelInteraction();
         this.centerText = text;
         this.isPopupMode = !text.isEmpty();
         invalidate();

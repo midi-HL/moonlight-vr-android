@@ -97,7 +97,8 @@ using dynamic_hdr_lut = std::array<float, dynamic_hdr_lut_size>;
 struct dynamic_hdr_mapping {
     struct dolby_component {
         std::array<float, 9> pivots{};
-        std::array<float, 3> padding{};
+        float piece_count{0.0F};
+        std::array<float, 2> padding{};
         std::array<std::array<float, 4>, dolby_reshape_component::max_pieces> piece_info{};
         std::array<std::array<std::array<float, 4>, 3>, dolby_reshape_component::max_pieces>
             polynomial{};

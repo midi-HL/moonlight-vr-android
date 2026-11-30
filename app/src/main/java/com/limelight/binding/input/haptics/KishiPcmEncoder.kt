@@ -75,6 +75,21 @@ internal class KishiPcmEncoder(private val gain: Float = 0.25f) {
         }
     }
 
+    /** Drain FIR history and pad the last short USB packet before ending a stream. */
+    fun finish(emit: (ByteArray) -> Unit) {
+        if (index < 0) return
+        val tailFrames = coefficients.size - 1
+        if (tailFrames > 0) {
+            encode(Ds5HapticsPcmFrame(0, 0, 0, 0, rate, tailFrames, 2, 16,
+                ByteArray(tailFrames * 4)), emit)
+        }
+        if (packetFrames > 0) {
+            finishPacket(packet)
+            emit(packet)
+        }
+        reset()
+    }
+
     private fun lowPass(inputRate: Int): DoubleArray {
         if (inputRate <= 4000) return doubleArrayOf(1.0)
         // Windowed-sinc anti-alias filter, independent history for each channel.

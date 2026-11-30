@@ -80,6 +80,8 @@ public class SimplifyPerformance extends Element {
     private boolean isHeartbeatActive = false;
     private static final long HEARTBEAT_INTERVAL_MS = 1000; // 1秒心跳间隔
     private final Game.PerformanceInfoDisplay performanceInfoDisplayListener;
+    private boolean performanceListening;
+    private boolean destroyed;
 
     public SimplifyPerformance(Map<String, Object> attributesMap,
                                ElementController controller,
@@ -115,6 +117,7 @@ public class SimplifyPerformance extends Element {
 
         // 1. 创建监听器并持有其引用
         performanceInfoDisplayListener = performanceAttrs -> {
+            if (!performanceListening || destroyed) return;
             // 先复制原始文本
             String tempText = preParseText;
 
@@ -151,11 +154,8 @@ public class SimplifyPerformance extends Element {
             // 数据更新后，立即重算尺寸
             changeSize();
         };
-        ((Game) context).addPerformanceInfoDisplay(performanceInfoDisplayListener);
-
-        // 2. 初始化并启动心跳
+        // Register only while attached; removed configurations must not retain Game.
         initializeHeartbeat();
-        startHeartbeat();
     }
 
     // --- 心跳和生命周期管理 ---
@@ -206,10 +206,37 @@ public class SimplifyPerformance extends Element {
      * 元素销毁时调用的清理方法
      */
     public void destroy() {
+        destroyed = true;
+        stopListening();
+    }
+
+    private void stopListening() {
         stopHeartbeat();
-        if (getContext() instanceof Game && performanceInfoDisplayListener != null) {
+        if (performanceListening) {
+            performanceListening = false;
             ((Game) getContext()).removePerformanceInfoDisplay(performanceInfoDisplayListener);
         }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (!destroyed && !performanceListening) {
+            performanceListening = true;
+            ((Game) getContext()).addPerformanceInfoDisplay(performanceInfoDisplayListener);
+            startHeartbeat();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        stopListening();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void releaseLatchedInput() {
+        destroy();
     }
 
     // --- 尺寸和绘制 ---

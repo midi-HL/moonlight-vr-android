@@ -290,6 +290,10 @@ internal class HciAdapterBootstrap(
 
     fun disconnect(): Boolean {
         if (activeSecurity != null) return false
+        // A terminal HID callback may synchronously request ACL teardown before
+        // the outer packet handler has had a chance to retire its channel owner.
+        activeHidChannels?.let(::clearFinishedHidChannels)
+        clearFinishedDualSenseSession()
         val hidChannels = activeHidChannels
         if (hidChannels != null) {
             return when (hidChannels.state) {

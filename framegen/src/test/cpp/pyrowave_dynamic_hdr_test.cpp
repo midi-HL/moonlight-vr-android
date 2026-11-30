@@ -1,10 +1,12 @@
 #include "pyrowave_dynamic_hdr.hpp"
+#include "shaders/dolby_reshape_piece.glsl"
 #include "moonlight-common-c/src/DynamicHdr.h"
 #include "moonlight-common-c/src/PyrowaveProtocol.h"
 #include "moonlight-common-c/tests/PyrowaveDynamicHdrFixtures.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -32,6 +34,8 @@ static void tlv(std::vector<std::uint8_t>& out, std::uint16_t type, std::uint16_
 
 int main() {
     using namespace moonlight::pyrowave;
+    static_assert(offsetof(dynamic_hdr_mapping::dolby_component, piece_count) == 36);
+    static_assert(offsetof(dynamic_hdr_mapping::dolby_component, piece_info) == 48);
     constexpr auto protected_required = LI_PYROWAVE_METADATA_FLAG_PROTECTED | LI_PYROWAVE_METADATA_FLAG_REQUIRED;
     dynamic_hdr_scene scene;
     dynamic_hdr_lut lut{};
@@ -164,6 +168,39 @@ int main() {
           mapping.mapping_flags[2] > 0.5F);
     CHECK(std::abs(mapping.dolby[0].polynomial[0][0][1] - 1.0F) < 0.0001F);
     CHECK(std::abs(mapping.lms_to_rgb[0][0] - 1.0F) < 0.0001F);
+    CHECK(mapping.dolby[0].piece_count == 1.0F);
+    CHECK(selectDolbyReshapePiece(mapping.dolby[0].pivots.data(), 1, 0.0F) == 0);
+    CHECK(selectDolbyReshapePiece(mapping.dolby[0].pivots.data(), 1, 1.0F) == 0);
+
+    // Exercise the selector shared with the shader against producer-owned layout.
+    auto &curve = scene.dolby_reshape[0];
+    curve.pivot_count = 3;
+    curve.pivots[1] = 0.5F;
+    curve.pivots[2] = 1.0F;
+    curve.poly_order[1] = 1;
+    curve.poly_coefficients[1][0] = 0.25F;
+    curve.poly_coefficients[1][1] = 0.5F;
+    CHECK(build_dynamic_hdr_mapping(scene, 500, mapping));
+    const auto &component = mapping.dolby[0];
+    CHECK(component.piece_count == 2.0F);
+    const auto select_piece = [&](float signal) {
+        return selectDolbyReshapePiece(component.pivots.data(),
+            static_cast<int>(component.piece_count), signal);
+    };
+    CHECK(select_piece(0.0F) == 0);
+    CHECK(select_piece(0.499F) == 0);
+    CHECK(select_piece(0.5F) == 1);
+    CHECK(select_piece(0.75F) == 1);
+    CHECK(select_piece(1.0F) == 1);
+    const auto selected = select_piece(0.75F);
+    CHECK(std::abs(component.polynomial[selected][0][0] +
+        component.polynomial[selected][0][1] * 0.75F - 0.625F) < 0.0001F);
+
+    curve.pivot_count = 9;
+    for (std::size_t i = 0; i < curve.pivot_count; ++i) curve.pivots[i] = i / 8.0F;
+    CHECK(build_dynamic_hdr_mapping(scene, 500, mapping));
+    CHECK(mapping.dolby[0].piece_count == 8.0F);
+    CHECK(selectDolbyReshapePiece(mapping.dolby[0].pivots.data(), 8, 1.0F) == 7);
 
     scene = {};
     scene.format = DYNAMIC_HDR_FORMAT_VIVID_PQ;

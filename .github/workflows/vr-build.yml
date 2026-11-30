@@ -177,6 +177,14 @@ jobs:
                   sys.exit('FAIL: %s missing from AAR - VR entry would crash' % lib)
           PY
 
+      - name: Run native HDR regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S framegen/src/test/cpp -B build/vr-native-tests -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/vr-native-tests --parallel 2
+          ctest --test-dir build/vr-native-tests --output-on-failure
+
       - name: Run full JVM unit suite
         run: ./gradlew --no-daemon --stacktrace :app:testNonRootDebugUnitTest
 
@@ -265,4 +273,5 @@ jobs:
             app/build/reports/tests/testNonRootDebugUnitTest/
             app/build/test-results/testNonRootDebugUnitTest/
             app/build/reports/lint-results-nonRootDebug.*
+            build/vr-native-tests/Testing/Temporary/LastTest.log
           if-no-files-found: ignore

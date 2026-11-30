@@ -1,10 +1,13 @@
 struct DolbyComponentMapping {
     float pivots[9];
-    float padding[3];
+    float pieceCount;
+    float padding[2];
     vec4 pieceInfo[8]; // method, polynomial order, MMR order, MMR constant
     vec4 polynomial[8][3];
     vec4 mmr[8][3][2]; // seven MMR coefficients packed as 4 + 3 values
 };
+
+#include "dolby_reshape_piece.glsl"
 
 layout(std430, set = 0, binding = 4) readonly buffer DynamicHdrMapping {
     float pqMapping[256];
@@ -19,16 +22,8 @@ vec3 dynamicDolbyReshape(vec3 signal) {
     if (mappingFlags.y < 0.5) return signal;
     vec3 reshaped = signal;
     for (int channel = 0; channel < 3; ++channel) {
-        int piece = 0;
-        for (int index = 1; index < 9; ++index) {
-            // Boundary i starts piece i-1. Unused pivots are zero, so the
-            // strict increase check also limits the loop to the declared
-            // number of pieces without a separate count in std430.
-            if (dolby[channel].pivots[index] > dolby[channel].pivots[index - 1] &&
-                signal[channel] >= dolby[channel].pivots[index]) {
-                piece = index - 1;
-            }
-        }
+        int piece = selectDolbyReshapePiece(dolby[channel].pivots,
+            int(dolby[channel].pieceCount + 0.5), signal[channel]);
         vec4 info = dolby[channel].pieceInfo[piece];
         float mapped = signal[channel];
         if (info.x < 0.5) {

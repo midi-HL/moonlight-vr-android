@@ -655,6 +655,7 @@ bool build_dynamic_hdr_mapping(const dynamic_hdr_scene& scene, float target_peak
         auto &destination = mapping.dolby[component];
         if (!source.valid || source.pivot_count < 2 || source.pivot_count > 9) continue;
         mapping.mapping_flags[1] = 1.0F;
+        destination.piece_count = static_cast<float>(source.pivot_count - 1);
         for (std::size_t pivot = 0; pivot < source.pivot_count; ++pivot) {
             destination.pivots[pivot] = source.pivots[pivot];
         }

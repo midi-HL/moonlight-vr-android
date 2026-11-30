@@ -361,7 +361,6 @@ public class DigitalMovableButton extends Element {
                 lastY = event.getY();
                 return true;
             }
-            case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP: {
                 handler.removeCallbacks(dragTimerRunnable);
                 if (confirmedDrag) {
@@ -371,6 +370,16 @@ public class DigitalMovableButton extends Element {
                     listener.onClick();
                     handler.postDelayed(listener::onRelease, 50);
                 }
+                setPressed(false);
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                handler.removeCallbacks(dragTimerRunnable);
+                // Cancellation retires an existing drag, but never creates a tap.
+                if (confirmedDrag) listener.onRelease();
+                confirmedDrag = false;
+                confirmedMove = false;
                 setPressed(false);
                 invalidate();
                 return true;

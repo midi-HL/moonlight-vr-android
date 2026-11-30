@@ -3,6 +3,7 @@ package com.limelight.gamemenu
 import android.app.Dialog
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.widget.SeekBar
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
@@ -60,6 +61,32 @@ class GameMenuOpacityEditorTest {
         scenario?.onActivity {
             assertEquals(50, seekBar.progress)
             assertTrue(dialog?.window?.attributes?.gravity?.and(Gravity.TOP) != 0)
+        }
+    }
+
+    @Test
+    fun rtlPopupKeepsItsPhysicalAnchorInsteadOfMirroringFromTheRightEdge() {
+        scenario = ActivityScenario.launch(ComponentActivity::class.java)
+        scenario?.onActivity { activity ->
+            activity.window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            val centerX = activity.resources.displayMetrics.widthPixels / 3
+            dialog = GameMenuOpacityEditor.show(
+                context = activity,
+                anchor = GameMenuOpacityAnchor(centerX = centerX, bottomY = 80),
+                initialOpacity = 90,
+                onOpacityChange = {},
+                onOpacityChangeFinished = {}
+            )
+            val attributes = requireNotNull(dialog?.window?.attributes)
+            val expectedX = (centerX - attributes.width / 2).coerceIn(
+                0, (activity.resources.displayMetrics.widthPixels - attributes.width).coerceAtLeast(0)
+            )
+            assertEquals(
+                Gravity.LEFT,
+                Gravity.getAbsoluteGravity(attributes.gravity, View.LAYOUT_DIRECTION_RTL) and
+                    Gravity.HORIZONTAL_GRAVITY_MASK
+            )
+            assertEquals(expectedX, attributes.x)
         }
     }
 

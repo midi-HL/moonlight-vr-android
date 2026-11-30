@@ -338,6 +338,7 @@ class HciAdapterBootstrapTest {
         val connected = CountDownLatch(1)
         val encrypted = CountDownLatch(1)
         var openedHidFromEncryptionCallback = false
+        var disconnectedFromHidClose = false
         var input: DualSenseInputState? = null
         val address = HciBluetoothAddress(0x112233445566)
         val storedKey = HciLinkKey(ByteArray(16) { 0x5a }, 0x04)
@@ -387,7 +388,9 @@ class HciAdapterBootstrapTest {
                                 input = state
                             }
 
-                            override fun onClosed() = Unit
+                            override fun onClosed() {
+                                disconnectedFromHidClose = bootstrap.disconnect()
+                            }
                             override fun onFailure(failure: HidpFailure) = Unit
                         }
                     )
@@ -469,6 +472,22 @@ class HciAdapterBootstrapTest {
             byteArrayOf(0x42, 0x00, 0x00, 0x00).toList(),
             transport.commands.last().parameters.toList()
         )
+        transport.emit(commandComplete(HciOpcodes.WRITE_LINK_POLICY_SETTINGS, byteArrayOf(0)))
+        // Remote Interrupt close finishes Control synchronously. Its onClosed
+        // consumer must be allowed to request ACL teardown before onAcl returns.
+        transport.emitAcl(signalingAcl(
+            0x0042, L2capSignalingCommand(0x06, 0x55, le16(0x0041) + le16(0x0071))
+        ))
+        transport.emitAcl(signalingAcl(
+            0x0042, L2capSignalingCommand(0x07, 5, le16(0x0070) + le16(0x0040))
+        ))
+        assertTrue(disconnectedFromHidClose)
+        assertEquals(HciOpcodes.DISCONNECT, transport.commands.last().opcode)
+        transport.emit(commandStatus(HciOpcodes.DISCONNECT))
+        transport.emit(HciEventPacket(0x05, byteArrayOf(0x00, 0x42, 0x00, 0x16)))
+        assertEquals(HciAdapterBootstrapState.READY, bootstrap.state)
+        assertFalse(transport.closed)
+        assertNull(bootstrap.connectedLink())
         bootstrap.close()
     }
 

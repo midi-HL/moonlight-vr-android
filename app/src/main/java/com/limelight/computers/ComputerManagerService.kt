@@ -12,6 +12,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 import com.limelight.LimeLog
+import com.limelight.ServiceBindingState
 import com.limelight.binding.PlatformBinding
 import com.limelight.discovery.DiscoveryService
 import com.limelight.nvstream.http.ComputerDetails
@@ -75,7 +76,7 @@ class ComputerManagerService : Service() {
     private val binder = ComputerManagerBinder()
 
     private lateinit var dbManager: ComputerDatabaseManager
-    private val dbRefCount = AtomicInteger(0)
+    private lateinit var databaseReferences: DatabaseReferenceCounter
 
     private lateinit var idManager: IdentityManager
     private val pollingTuples = LinkedList<PollingTuple>()
@@ -114,6 +115,7 @@ class ComputerManagerService : Service() {
     private var timeoutManager: DynamicTimeoutManager? = null
 
     private var discoveryBinder: DiscoveryService.DiscoveryBinder? = null
+    private val discoveryBindingState = ServiceBindingState()
     private val discoveryServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, binder: IBinder) {
             synchronized(this) {
@@ -735,15 +737,11 @@ class ComputerManagerService : Service() {
     }
 
     private fun getLocalDatabaseReference(): Boolean {
-        if (dbRefCount.get() == 0) return false
-        dbRefCount.incrementAndGet()
-        return true
+        return databaseReferences.acquire()
     }
 
     private fun releaseLocalDatabaseReference() {
-        if (dbRefCount.decrementAndGet() == 0) {
-            dbManager.close()
-        }
+        databaseReferences.release()
     }
 
     private fun emitComputerUpdate(details: ComputerDetails) {
@@ -1117,15 +1115,17 @@ class ComputerManagerService : Service() {
 
         networkDiagnostics.diagnoseNetwork()
 
-        bindService(
-            Intent(this, DiscoveryService::class.java),
-            discoveryServiceConnection, Service.BIND_AUTO_CREATE
-        )
+        discoveryBindingState.bind {
+            bindService(
+                Intent(this, DiscoveryService::class.java),
+                discoveryServiceConnection, Service.BIND_AUTO_CREATE
+            )
+        }
 
         idManager = IdentityManager(this)
 
         dbManager = ComputerDatabaseManager(this)
-        dbRefCount.set(1)
+        databaseReferences = DatabaseReferenceCounter { dbManager.close() }
 
         if (!getLocalDatabaseReference()) return
 
@@ -1180,9 +1180,10 @@ class ComputerManagerService : Service() {
 
         serviceScope.cancel()
 
-        if (discoveryBinder != null) {
+        if (discoveryBindingState.consumeForUnbind()) {
             unbindService(discoveryServiceConnection)
         }
+        discoveryBinder = null
 
         releaseLocalDatabaseReference()
     }

@@ -25,7 +25,8 @@ class SwitchProController(
     private var inEndpt: UsbEndpoint? = null
     private var outEndpt: UsbEndpoint? = null
     private var inputThread: Thread? = null
-    private var stopped = false
+    @Volatile private var stopped = false
+    private val stopLifecycle = ControllerStopLifecycle()
     private var sendPacketCount: Byte = 0
 
     // IMU data fields
@@ -238,38 +239,12 @@ class SwitchProController(
 
     private fun applyDefaultCalibration(stick: Int) {
         for (axis in 0..1) {
-            stickCalibration[stick][axis][0] = 0x000
-            stickCalibration[stick][axis][1] = 0x800
-            stickCalibration[stick][axis][2] = 0xFFF
-            stickExtends[stick][axis][0] = -0x700f.toFloat()
-            stickExtends[stick][axis][1] = 0x700f.toFloat()
+            SwitchStickCalibration.defaults(stickCalibration[stick][axis], stickExtends[stick][axis])
         }
     }
 
     private fun applyStickCalibration(value: Int, stick: Int, axis: Int): Float {
-        val center = stickCalibration[stick][axis][1]
-        var v = value
-        if (v < 0) v += 0x1000
-        v -= center
-
-        if (v < stickExtends[stick][axis][0]) {
-            stickExtends[stick][axis][0] = v.toFloat()
-            return -1f
-        } else if (v > stickExtends[stick][axis][1]) {
-            stickExtends[stick][axis][1] = v.toFloat()
-            return 1f
-        }
-
-        if (v > 0) {
-            val divisor = stickExtends[stick][axis][1]
-            if (Math.abs(divisor) < 0.0001f) return 0f
-            return v / divisor
-        } else if (v < 0) {
-            val divisor = stickExtends[stick][axis][0]
-            if (Math.abs(divisor) < 0.0001f) return 0f
-            return -v / divisor
-        }
-        return 0f
+        return SwitchStickCalibration.apply(value, stickCalibration[stick][axis][1], stickExtends[stick][axis])
     }
 
     private fun createInputThread(): Thread {
@@ -370,11 +345,17 @@ class SwitchProController(
         return true
     }
 
-    override fun stop() {
-        synchronized(this) {
-            if (stopped) return
-            stopped = true
-        }
+    override fun stop() = stopAndThen {}
+
+    override fun stopAndThen(onStopped: () -> Unit) = stopLifecycle.stop({ failure ->
+        failure?.let(::recordStopFailure)
+        onStopped()
+    }) {
+        stopped = true
+        performStop()
+    }
+
+    private fun performStop() {
 
         try {
             rumble(0, 0)
@@ -384,10 +365,12 @@ class SwitchProController(
 
         inputThread?.let {
             it.interrupt()
-            try {
-                it.join(1000)
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
+            if (it !== Thread.currentThread()) {
+                try {
+                    it.join(1000)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
             }
             inputThread = null
         }

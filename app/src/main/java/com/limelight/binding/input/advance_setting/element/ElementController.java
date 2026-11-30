@@ -127,6 +127,7 @@ public class ElementController {
     private final PageDeviceController pageDeviceController;
 
     private GamepadInputContext gamepadInputContext = new GamepadInputContext();
+    private final GamepadButtonHolds gamepadButtonHolds = new GamepadButtonHolds();
 
 
     private final List<Element> elements = new ArrayList<>();
@@ -522,6 +523,11 @@ public class ElementController {
             elementsLayout.removeView(element);
         }
         elements.clear();
+        gamepadButtonHolds.clear();
+        if (gamepadInputContext.inputMap != 0) {
+            gamepadInputContext.inputMap = 0;
+            sendGamepadEvent();
+        }
     }
 
     private Element loadElement(Long elementId) {
@@ -1333,11 +1339,7 @@ public class ElementController {
             return new SendEventHandler() {
                 @Override
                 public void sendEvent(boolean down) {
-                    if (down) {
-                        gamepadInputContext.inputMap |= padCode;
-                    } else {
-                        gamepadInputContext.inputMap &= ~padCode;
-                    }
+                    gamepadInputContext.inputMap = gamepadButtonHolds.set(this, padCode, down);
                     sendGamepadEvent();
                 }
 

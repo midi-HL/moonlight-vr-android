@@ -2238,18 +2238,14 @@ class GameMenu(
         val clearButton = dialogView.findViewById<Button>(R.id.button_clear_keys)
         val closeButton = dialogView.findViewById<Button>(R.id.button_close_dialog)
         val saveButton = dialogView.findViewById<Button>(R.id.button_save_key)
-        var nameEditing = false
-
-        fun leaveNameEditing() {
-            if (!nameEditing) return
-            nameEditing = false
+        val nameEditState = GameMenuNameEditState {
             val inputMethodManager = game.getSystemService(Context.INPUT_METHOD_SERVICE)
                 as? InputMethodManager
             inputMethodManager?.hideSoftInputFromWindow(nameInput.windowToken, 0)
         }
 
         fun enterNameEditing() {
-            nameEditing = true
+            nameEditState.begin()
             val localImeAllowed = VrLocalImePolicy.isAvailable(VrSession.enabled)
             nameInput.showSoftInputOnFocus = localImeAllowed
             nameInput.requestFocus()
@@ -2273,12 +2269,8 @@ class GameMenu(
         }
 
         dialog.setOnKeyListener { _, keyCode, event ->
-            val editingDismissKey = keyCode == KeyEvent.KEYCODE_BACK ||
-                keyCode == KeyEvent.KEYCODE_ESCAPE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_B
-            if (nameEditing && editingDismissKey) {
-                if (event.action == KeyEvent.ACTION_UP) leaveNameEditing()
-                event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP
+            if (nameEditState.handleDismissKey(event.action, keyCode)) {
+                true
             } else if (UiDismissKeyHandler.handle(event.action, keyCode, dialog::cancel)) {
                 true
             } else if (mapGameMenuConfirmKeyCode(keyCode) != keyCode) {
@@ -2292,7 +2284,7 @@ class GameMenu(
         closeButton?.setOnClickListener { dialog.dismiss() }
         nameInput.setOnClickListener { enterNameEditing() }
         nameInput.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) leaveNameEditing()
+            if (!hasFocus) nameEditState.end()
         }
 
         // 点击背景关闭对话框
@@ -2339,7 +2331,7 @@ class GameMenu(
             },
             externalViews = listOfNotNull(saveButton, closeButton, nameInput, clearButton),
             editableView = nameInput,
-            isEditing = { nameEditing },
+            isEditing = { nameEditState.editing },
             onEnterEditing = ::enterNameEditing
         )
 
@@ -2375,7 +2367,9 @@ class GameMenu(
         }
 
         dialog.show()
-        registerChildDialog(dialog)
+        registerChildDialog(dialog, onDismissKey = { event ->
+            nameEditState.handleDismissKey(event.action, event.keyCode)
+        })
         dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         dialogContent?.minimumHeight = game.resources.displayMetrics.heightPixels
         keyboardPickerController.requestInitialFocus()

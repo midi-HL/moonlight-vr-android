@@ -266,7 +266,7 @@ public class GroupButton extends Element {
                 Long childElementId = Long.parseLong(childElementIdString);
                 // 直接从 Map 中获取，效率更高
                 Element child = elementMap.get(childElementId);
-                if (child != null) {
+                if (child != null && !wouldCreateChildCycle(child) && !childElementList.contains(child)) {
                     childElementList.add(child);
                 }
             } catch (NumberFormatException e) {
@@ -274,6 +274,7 @@ public class GroupButton extends Element {
             }
         }
 
+        updateValueString();
         // 现在所有子元素都已链接，可以安全地设置它们的初始可见性了
         setElementChildVisibility(childVisibility);
     }
@@ -535,18 +536,10 @@ public class GroupButton extends Element {
 
     // 一个明确的递归保存方法
     private void saveHierarchy() {
-        // 步骤1：先保存自己
-        saveSelfOnly();
-
-        // 步骤2：然后命令所有子元素也进行保存
-        if (childElementList != null) {
-            for (Element child : childElementList) {
-                // 直接调用子元素的公共 save() 方法。
-                // 如果子元素是另一个 GroupButton，它会触发它自己的递归 saveHierarchy。
-                // 如果是普通按钮，就执行它自己的保存逻辑。
-                child.save();
-            }
-        }
+        ElementHierarchy.visitOnce((Element) this, GroupButton::childrenOf, element -> {
+            if (element instanceof GroupButton) ((GroupButton) element).saveSelfOnly();
+            else element.save();
+        });
     }
 
     @Override
@@ -795,7 +788,7 @@ public class GroupButton extends Element {
                     element.setEditColor(EDIT_COLOR_SELECT);
                 } else {
                     // 准备添加新元素前，检查该元素是否为本组按键自身
-                    if (element == groupButton) {
+                    if (wouldCreateChildCycle(element)) {
                         // 如果是自身，则提示用户不能添加，并终止操作
                         VrToast.makeText(context, R.string.group_button_cannot_add_self, VrToast.LENGTH_SHORT).show();
                     } else {
@@ -852,10 +845,19 @@ public class GroupButton extends Element {
     }
 
     private void addChildElement(Element newElement) {
-        if (!childElementList.contains(newElement)) {
+        if (!wouldCreateChildCycle(newElement) && !childElementList.contains(newElement)) {
             childElementList.add(newElement);
             updateValueString();
         }
+    }
+
+    private static List<Element> childrenOf(Element element) {
+        return element instanceof GroupButton
+                ? ((GroupButton) element).childElementList : java.util.Collections.emptyList();
+    }
+
+    private boolean wouldCreateChildCycle(Element child) {
+        return ElementHierarchy.wouldCreateCycle((Element) this, child, GroupButton::childrenOf);
     }
 
     private void deleteChildElement(Element deleteElement) {

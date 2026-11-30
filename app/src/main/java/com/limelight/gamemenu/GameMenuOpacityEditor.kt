@@ -1,6 +1,7 @@
 package com.limelight.gamemenu
 
 import android.app.Activity
+import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
 import android.view.KeyEvent
@@ -125,6 +126,7 @@ internal object GameMenuOpacityEditor {
         }
     }.sorted()
 
+    @SuppressLint("RtlHardcoded") // positionInWindow() and anchor.x use physical left-to-right coordinates.
     private fun positionPopup(
         context: Context,
         window: android.view.Window,
@@ -139,7 +141,7 @@ internal object GameMenuOpacityEditor {
         window.attributes = window.attributes.apply {
             width = popupWidth
             height = popupHeight
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
             x = (anchor.centerX - popupWidth / 2).coerceIn(
                 0,
                 (screenWidth - popupWidth).coerceAtLeast(0)

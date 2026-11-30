@@ -23,6 +23,7 @@ internal class KishiUsbHapticsSink(
     private val lock = Any()
     private val queue = ArrayDeque<Packet>()
     private val encoder = KishiPcmEncoder()
+    private val pcmStream = KishiPcmStream(encoder)
     private val stoppedCallbacks = mutableListOf<() -> Unit>()
     @Volatile private var stopping = false
     @Volatile private var started = false
@@ -31,8 +32,6 @@ internal class KishiUsbHapticsSink(
         private set
     override var onPlaybackChanged: ((Boolean) -> Unit)? = null
     private var worker: Thread? = null
-    private var sequence: Int? = null
-    private var lastInputAt = 0L
     private val initialized = java.util.concurrent.CountDownLatch(1)
     @Volatile private var ready = false
     @Volatile override var releaseFailure: Throwable? = null
@@ -49,8 +48,7 @@ internal class KishiUsbHapticsSink(
     override fun testChannels() = synchronized(lock) {
         if (!ready || stopping || finished) return@synchronized
         queue.clear()
-        encoder.reset()
-        sequence = null
+        pcmStream.reset()
         epoch++
         endRequested = false
         testUntil = SystemClock.elapsedRealtime() + 800
@@ -60,8 +58,7 @@ internal class KishiUsbHapticsSink(
         if (testUntil == 0L) return@synchronized
         testUntil = 0
         queue.clear()
-        encoder.reset()
-        sequence = null
+        pcmStream.reset()
         epoch++
         endRequested = true
     }
@@ -88,31 +85,14 @@ internal class KishiUsbHapticsSink(
             if (!started || stopping || finished || !encoder.accepts(frame)) return
             if (testUntil != 0L) return
             val now = SystemClock.elapsedRealtime()
-            val flags = frame.flags.toInt()
-            val restart = flags and (Ds5HapticsPcmFrame.FLAG_STREAM_START.toInt() or
-                Ds5HapticsPcmFrame.FLAG_DISCONTINUITY.toInt()) != 0
-            if (!restart && sequence?.let { frame.sequenceNumber - it <= 0 } == true) return
-            if (flags and (Ds5HapticsPcmFrame.FLAG_STREAM_START.toInt() or
-                    Ds5HapticsPcmFrame.FLAG_DISCONTINUITY.toInt()) != 0 ||
-                sequence?.let { frame.sequenceNumber != it + 1 } == true || now - lastInputAt > 30) {
+            val accepted = pcmStream.submit(frame, now, {
                 queue.clear()
-                encoder.reset()
                 epoch++
-            }
-            sequence = frame.sequenceNumber
-            lastInputAt = now
-            if (flags and Ds5HapticsPcmFrame.FLAG_STREAM_END.toInt() != 0) {
-                queue.clear()
-                encoder.reset()
-                epoch++
-                endRequested = true
-                return
-            }
-            endRequested = false
-            encoder.encode(frame) { packet ->
+            }) { packet ->
                 while (queue.size >= 10) { queue.removeFirst(); droppedPackets++ }
                 queue.addLast(Packet(packet, now))
             }
+            if (accepted) endRequested = pcmStream.ended
         }
     }
 
