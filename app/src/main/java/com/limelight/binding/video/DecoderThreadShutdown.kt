@@ -4,6 +4,13 @@ import kotlin.concurrent.withLock
 
 /** A paused decoder must retire every old worker before a replacement is started. */
 internal object DecoderThreadShutdown {
+    /** Wake the native input consumer without interrupting its reusable thread. */
+    fun wakeInputWaiter(queue: java.util.concurrent.BlockingQueue<Int>?) {
+        // Buffer indices are non-negative. If the queue is full, the consumer
+        // already has an available item and will observe stopping without waiting.
+        queue?.offer(-1)
+    }
+
     fun awaitTermination(thread: Thread?, timeoutMs: Long = 0L): Boolean {
         if (thread == null) return true
         if (thread === Thread.currentThread()) return false

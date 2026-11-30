@@ -5,8 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class DecoderThreadShutdownTest {
     @Test
@@ -117,5 +120,58 @@ class DecoderThreadShutdownTest {
         gate.endSubmission()
         assertTrue(released.get())
         assertEquals(0, gate.inFlightSubmissions)
+    }
+
+    @Test
+    fun pausedInputWaitWakesAndReleasesItsLeaseBeforeResume() {
+        val gate = DecoderSubmissionGate()
+        val buffers = ArrayBlockingQueue<Int>(1)
+        val enteredPoll = CountDownLatch(1)
+        val exited = CountDownLatch(1)
+        val stopping = AtomicBoolean(false)
+        val receivedIndex = AtomicInteger(Int.MIN_VALUE)
+        val consumedCodecBuffer = AtomicBoolean(false)
+        val workerFailure = AtomicReference<Throwable?>(null)
+        val input = Thread {
+            val admitted = gate.beginSubmission()
+            try {
+                check(admitted)
+                while (!stopping.get()) {
+                    enteredPoll.countDown()
+                    // Deliberately exceeds the 250ms pause drain. Only the stop
+                    // signal can complete this empty-queue wait in that window.
+                    val index = buffers.poll(30L, TimeUnit.SECONDS) ?: continue
+                    receivedIndex.set(index)
+                    if (index >= 0) consumedCodecBuffer.set(true)
+                }
+            } catch (failure: Throwable) {
+                workerFailure.set(failure)
+            } finally {
+                if (admitted) gate.endSubmission()
+                exited.countDown()
+            }
+        }.apply { start() }
+        try {
+            assertTrue(enteredPoll.await(2L, TimeUnit.SECONDS))
+            stopping.set(true)
+            DecoderThreadShutdown.wakeInputWaiter(buffers)
+
+            assertTrue(gate.stopAccepting(250L))
+            assertTrue(exited.await(2L, TimeUnit.SECONDS))
+            assertEquals(null, workerFailure.get())
+            assertEquals(-1, receivedIndex.get())
+            assertFalse(consumedCodecBuffer.get())
+            assertEquals(0, gate.inFlightSubmissions)
+            assertFalse(gate.beginSubmission())
+
+            gate.resume()
+            assertTrue(gate.beginSubmission())
+            gate.endSubmission()
+        } finally {
+            stopping.set(true)
+            buffers.offer(-1)
+            input.join(2_000L)
+        }
+        assertFalse(input.isAlive)
     }
 }

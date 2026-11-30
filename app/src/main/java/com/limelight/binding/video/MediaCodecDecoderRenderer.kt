@@ -2334,6 +2334,9 @@ class MediaCodecDecoderRenderer(
     fun prepareForStop() {
         // Let the decoding code know to ignore codec exceptions now
         stopping = true
+        // An async input submission may be blocked in poll() for up to a second.
+        // Wake it before the bounded pause drain; -1 is never a codec buffer index.
+        DecoderThreadShutdown.wakeInputWaiter(availableInputBuffers)
 
         // Clear timestamp tracking map
         clearTimestampTracking()
