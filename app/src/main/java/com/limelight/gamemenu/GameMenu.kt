@@ -1301,7 +1301,7 @@ class GameMenu(
             onBitrateProgress = bitrateCardController::previewProgress,
             onBitrateApply = bitrateCardController::applySelectedBitrate,
             onBitrateAdaptive = bitrateCardController::setAdaptiveBitrate,
-            onAbrMode = bitrateCardController::setAbrMode,
+            onOpenAbrModeMenu = ::showAbrModeMenu,
             onBitrateHapticMode = bitrateCardController::cycleHapticMode,
             onDisplaySettingsInfo = {
                 showInfoSheet(R.string.game_menu_display_settings, R.string.display_settings_help)
@@ -1491,6 +1491,20 @@ class GameMenu(
     private fun handleDismissRequest(dialog: ComponentDialog) {
         if (guideDismissController.dismissIfShowing()) return
         if (!navigateBack()) dialog.cancel()
+    }
+
+    private fun showAbrModeMenu() {
+        val options = createAbrModeMenuOptions(
+            names = game.resources.getStringArray(R.array.abr_mode_names).toList(),
+            values = game.resources.getStringArray(R.array.abr_mode_values).toList(),
+            selectedMode = bitrateCardController.snapshot().abrMode,
+            cancelLabel = getString(R.string.game_menu_cancel),
+            onSelect = bitrateCardController::setAbrMode,
+            onBack = { navigateBack() }
+        )
+        // Keep the choices inside this registered dialog's Compose tree. A Compose
+        // DropdownMenu owns a separate window that VrWindowCapture does not capture.
+        showSubMenu(getString(R.string.title_abr_mode), options.toTypedArray())
     }
 
     private fun handleComposeOptionClick(option: MenuOption, dialog: ComponentDialog) {

@@ -58,9 +58,7 @@ class AppGridAdapter(
 
         val scalingDivisor = (ART_WIDTH_PX.toDouble() / itemWidth).coerceAtLeast(1.0)
 
-        if (loader != null) {
-            cancelQueuedOperations()
-        }
+        loader?.dispose()
 
         loader = CachedAppAssetLoader(
             context,
@@ -79,6 +77,12 @@ class AppGridAdapter(
         loader?.cancelForegroundLoads()
         loader?.cancelBackgroundLoads()
         loader?.freeCacheMemory()
+    }
+
+    /** Release this adapter's loader executors when the owning activity is destroyed. */
+    fun dispose() {
+        loader?.dispose()
+        loader = null
     }
 
     fun getLoader(): CachedAppAssetLoader? = loader

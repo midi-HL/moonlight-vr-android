@@ -28,12 +28,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
@@ -215,17 +217,32 @@ internal fun LastSettingsPanel(
 }
 
 private fun Modifier.lastSettingsController(onClick: () -> Unit, onReturnToApp: () -> Unit): Modifier =
-    onPreviewKeyEvent { event ->
-        val key = event.nativeKeyEvent
-        when (key.keyCode) {
-            KeyEvent.KEYCODE_BUTTON_A -> {
-                if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) onClick()
-                true
+    composed {
+    val ownership = remember { ConfirmKeyOwnership() }
+    DisposableEffect(Unit) {
+        onDispose { ownership.clear() }
+    }
+    onFocusChanged { if (!it.isFocused) ownership.clear() }
+        .onPreviewKeyEvent { event ->
+            val key = event.nativeKeyEvent
+            when (key.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_A -> {
+                    when (key.action) {
+                        KeyEvent.ACTION_DOWN -> ownership.down(
+                            key.deviceId, key.keyCode, key.downTime, key.repeatCount
+                        )
+                        KeyEvent.ACTION_UP -> {
+                            if (ownership.up(key.deviceId, key.keyCode, key.downTime, key.isCanceled)) onClick()
+                        }
+                        else -> ownership.cancel(key.deviceId, key.keyCode)
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (key.action == KeyEvent.ACTION_DOWN) onReturnToApp()
+                    true
+                }
+                else -> false
             }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (key.action == KeyEvent.ACTION_DOWN) onReturnToApp()
-                true
-            }
-            else -> false
         }
     }

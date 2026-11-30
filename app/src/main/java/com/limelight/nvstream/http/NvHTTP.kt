@@ -1243,11 +1243,11 @@ class NvHTTP(
 
     /**
      * Download a previously advertised clipboard blob by id. Blocks on the
-     * calling thread. Caller is responsible for enforcing any size cap before
-     * passing the bytes on to a decoder.
+     * calling thread. Enforce the cap while reading, before allocating an
+     * unbounded response in memory.
      */
     @Throws(IOException::class, InterruptedException::class)
-    fun downloadClipboardBlob(id: String): ByteArray {
+    fun downloadClipboardBlob(id: String, maxBytes: Int = 64 * 1024 * 1024): ByteArray {
         val url = getHttpsUrl(true).newBuilder()
             .addPathSegments("api/v1/clipboard/blob")
             .addPathSegment(id)
@@ -1258,7 +1258,7 @@ class NvHTTP(
                 if (!response.isSuccessful) {
                     throw HostHttpResponseException(response.code, response.message)
                 }
-                return responseBody.bytes()
+                return readClipboardBlob(responseBody, maxBytes)
             }
     }
 
@@ -1492,6 +1492,7 @@ class NvHTTP(
             var eventType = xpp.eventType
             val appList = LinkedList<NvApp>()
             val currentTag = Stack<String>()
+            var currentApp: NvApp? = null
             var rootTerminated = false
 
             while (eventType != XmlPullParser.END_DOCUMENT) {
@@ -1502,18 +1503,23 @@ class NvHTTP(
                         }
                         currentTag.push(xpp.name)
                         if (xpp.name == "App") {
-                            appList.addLast(NvApp())
+                            currentApp = NvApp().also { appList.addLast(it) }
                         }
                     }
                     XmlPullParser.END_TAG -> {
                         currentTag.pop()
+                        if (xpp.name == "App") currentApp = null
                         if (xpp.name == "root") {
                             rootTerminated = true
                         }
                     }
                     XmlPullParser.TEXT -> {
-                        val app = appList.last()
-                        when (currentTag.peek()) {
+                        // Root whitespace and unknown root fields do not belong to an App.
+                        val app = currentApp
+                        val field = currentTag.lastOrNull().takeIf {
+                            currentTag.size >= 2 && currentTag[currentTag.size - 2] == "App"
+                        }
+                        if (app != null) when (field) {
                             "AppTitle" -> app.appName = xpp.text
                             "ID" -> app.setAppId(xpp.text)
                             "IsHdrSupported" -> app.hdrSupported = (xpp.text == "1")

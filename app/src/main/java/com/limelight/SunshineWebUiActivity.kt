@@ -31,6 +31,16 @@ import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
+internal fun reusableHttpAuthCredentials(
+    handlerAllowsReuse: Boolean,
+    savedCredentials: Array<out String?>?
+): Pair<String, String>? {
+    if (!handlerAllowsReuse || savedCredentials == null || savedCredentials.size < 2) return null
+    val username = savedCredentials[0] ?: return null
+    val password = savedCredentials[1] ?: return null
+    return username to password
+}
+
 /**
  * 内嵌 WebView 打开 Sunshine 主机的 Web 管理界面。
  *
@@ -103,8 +113,13 @@ class SunshineWebUiActivity : ThemedActivity() {
             ) {
                 // 优先复用 WebView 自身的凭据存储（仅本进程数据目录内）
                 val saved = view.getHttpAuthUsernamePassword(host, realm)
-                if (saved != null && saved.size >= 2 && saved[0] != null && saved[1] != null) {
-                    handler.proceed(saved[0], saved[1])
+                // A rejected challenge must return to the prompt even while cached values remain.
+                val reusableCredentials = reusableHttpAuthCredentials(
+                    handler.useHttpAuthUsernamePassword(),
+                    saved
+                )
+                if (reusableCredentials != null) {
+                    handler.proceed(reusableCredentials.first, reusableCredentials.second)
                     return
                 }
                 promptHttpAuth(view, handler, host, realm)

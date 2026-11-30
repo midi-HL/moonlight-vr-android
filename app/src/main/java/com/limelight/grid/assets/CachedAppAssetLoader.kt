@@ -20,6 +20,7 @@ import com.limelight.utils.AppIconCache
 import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionHandler
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -34,45 +35,70 @@ class CachedAppAssetLoader(
     private val noAppImageBitmap: Bitmap
 ) {
 
+    @Volatile
+    private var disposed = false
+    private val lifecycleLock = Any()
+
+    // A discarded image task must retire its drawable ownership too; otherwise a later bind
+    // mistakes the never-executed task for a live request and leaves the image blank forever.
+    private val discardOldestPolicy = RejectedExecutionHandler { task, executor ->
+        if (!executor.isShutdown) {
+            (executor.queue.poll() as? LoaderTask)?.cancel(false)
+            executor.execute(task)
+        } else {
+            (task as? LoaderTask)?.cancel(false)
+        }
+    }
+
     private val cacheExecutor = ThreadPoolExecutor(
         MAX_CONCURRENT_CACHE_LOADS, MAX_CONCURRENT_CACHE_LOADS,
         Long.MAX_VALUE, TimeUnit.DAYS,
         LinkedBlockingQueue(MAX_PENDING_CACHE_LOADS),
-        ThreadPoolExecutor.DiscardOldestPolicy()
+        discardOldestPolicy
     )
 
     private val foregroundExecutor = ThreadPoolExecutor(
         MAX_CONCURRENT_DISK_LOADS, MAX_CONCURRENT_DISK_LOADS,
         Long.MAX_VALUE, TimeUnit.DAYS,
         LinkedBlockingQueue(MAX_PENDING_DISK_LOADS),
-        ThreadPoolExecutor.DiscardOldestPolicy()
+        discardOldestPolicy
     )
 
     private val networkExecutor = ThreadPoolExecutor(
         MAX_CONCURRENT_NETWORK_LOADS, MAX_CONCURRENT_NETWORK_LOADS,
         Long.MAX_VALUE, TimeUnit.DAYS,
         LinkedBlockingQueue(MAX_PENDING_NETWORK_LOADS),
-        ThreadPoolExecutor.DiscardOldestPolicy()
+        discardOldestPolicy
     )
 
     private val placeholderBitmap: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
     private val loadLocks = Array(LOAD_LOCK_STRIPES) { Any() }
 
     fun cancelBackgroundLoads() {
-        var r: Runnable?
-        while (cacheExecutor.queue.poll().also { r = it } != null) {
-            cacheExecutor.remove(r)
+        drainQueuedTasks(cacheExecutor)
+    }
+
+    /** Permanently stop this loader when its owning screen is destroyed or replaced. */
+    fun dispose() {
+        synchronized(lifecycleLock) {
+            if (disposed) return
+            disposed = true
+            shutdownAssetExecutors(listOf(foregroundExecutor, networkExecutor, cacheExecutor)) { task ->
+                (task as? LoaderTask)?.cancel(false)
+            }
         }
+        memoryLoader.clearCache()
+    }
+
+    private fun submit(executor: ThreadPoolExecutor, task: Runnable): Boolean = synchronized(lifecycleLock) {
+        if (disposed) return@synchronized false
+        executor.execute(task)
+        true
     }
 
     fun cancelForegroundLoads() {
-        var r: Runnable?
-        while (foregroundExecutor.queue.poll().also { r = it } != null) {
-            foregroundExecutor.remove(r)
-        }
-        while (networkExecutor.queue.poll().also { r = it } != null) {
-            networkExecutor.remove(r)
-        }
+        drainQueuedTasks(foregroundExecutor) { task -> (task as? LoaderTask)?.cancel(false) }
+        drainQueuedTasks(networkExecutor) { task -> (task as? LoaderTask)?.cancel(false) }
     }
 
     fun freeCacheMemory() {
@@ -89,6 +115,7 @@ class CachedAppAssetLoader(
      * 解码尺寸按屏幕短边截断，避免低内存设备 OOM。
      */
     fun loadFullBitmap(app: NvApp, callback: FullBitmapCallback) {
+        if (disposed) return
         // 先查内存缓存
         val cached = AppIconCache.instance.getFullIcon(computer, app)
         if (cached != null) {
@@ -101,11 +128,14 @@ class CachedAppAssetLoader(
         val maxDim = max(dm.widthPixels, dm.heightPixels).coerceAtMost(1920)
 
         // 异步从磁盘加载
-        foregroundExecutor.execute {
+        submit(foregroundExecutor) {
+            if (disposed) return@submit
             val diskBitmap = diskLoader.loadFullBitmapFromCache(computer.uuid!!, app.appId, maxDim)
-            if (diskBitmap != null) {
+            if (diskBitmap != null && !disposed) {
                 AppIconCache.instance.putFullIcon(computer, app, diskBitmap)
-                Handler(Looper.getMainLooper()).post { callback.onBitmapLoaded(diskBitmap) }
+                Handler(Looper.getMainLooper()).post {
+                    if (!disposed) callback.onBitmapLoaded(diskBitmap)
+                }
             }
         }
     }
@@ -117,6 +147,7 @@ class CachedAppAssetLoader(
     private fun doNetworkAssetLoad(tuple: LoaderTuple, task: LoaderTask?): ScaledBitmap? {
         // Try 3 times
         for (i in 0 until 3) {
+            if (disposed) return null
             // Check again whether we've been cancelled or the image view is gone
             if (task != null && (task.isCancelled || task.imageViewRef.get() == null)) {
                 return null
@@ -124,14 +155,17 @@ class CachedAppAssetLoader(
 
             val input = networkLoader.getBitmapStream(tuple)
             if (input != null) {
-                // Write the stream straight to disk
-                diskLoader.populateCacheWithStream(tuple, input)
-
-                // Close the network input stream
                 try {
-                    input.close()
-                } catch (_: IOException) {
+                    if (disposed || task?.isCancelled == true) return null
+                    // Write the stream straight to disk.
+                    diskLoader.populateCacheWithStream(tuple, input)
+                } finally {
+                    try {
+                        input.close()
+                    } catch (_: IOException) {
+                    }
                 }
+                if (disposed || task?.isCancelled == true) return null
 
                 // If there's a task associated with this load, we should return the bitmap
                 if (task != null) {
@@ -169,38 +203,39 @@ class CachedAppAssetLoader(
         private val textViewRef: WeakReference<TextView?> = WeakReference(textView)
         private val mainHandler = Handler(Looper.getMainLooper())
 
-        @Volatile
-        private var cancelled = false
-        @Volatile
-        private var runningThread: Thread? = null
+        private val taskState = AssetLoadTaskState()
         @Volatile
         var tuple: LoaderTuple? = null
 
         val isCancelled: Boolean
-            get() = cancelled
+            get() = taskState.isCancelled || disposed
 
         fun cancel(mayInterruptIfRunning: Boolean) {
-            cancelled = true
-            if (mayInterruptIfRunning) {
-                runningThread?.interrupt()
-            }
+            taskState.cancel(mayInterruptIfRunning)
         }
 
         fun executeOnExecutor(executor: ThreadPoolExecutor, tuple: LoaderTuple) {
             this.tuple = tuple
-            executor.execute(this)
+            if (!submit(executor, this)) cancel(false)
         }
 
         override fun run() {
-            runningThread = Thread.currentThread()
-            val result = doInBackground()
-            if (!cancelled) {
-                mainHandler.post { onPostExecute(result) }
+            taskState.started()
+            try {
+                if (isCancelled) return
+                val result = doInBackground()
+                if (!isCancelled) {
+                    mainHandler.post { onPostExecute(result) }
+                }
+            } finally {
+                // Once this task finishes, cancellation must not interrupt the next task
+                // that happens to reuse the same executor worker thread.
+                taskState.finished()
             }
         }
 
         private fun doInBackground(): ScaledBitmap? {
-            if (cancelled || imageViewRef.get() == null || textViewRef.get() == null) {
+            if (isCancelled || imageViewRef.get() == null || textViewRef.get() == null) {
                 return null
             }
 
@@ -208,7 +243,7 @@ class CachedAppAssetLoader(
             val lock = loadLocks[getLoadLockIndex(localTuple)]
 
             return synchronized(lock) {
-                if (cancelled || imageViewRef.get() == null || textViewRef.get() == null) {
+                if (isCancelled || imageViewRef.get() == null || textViewRef.get() == null) {
                     return@synchronized null
                 }
 
@@ -221,12 +256,12 @@ class CachedAppAssetLoader(
                 if (bmp == null) {
                     if (!diskOnly) {
                         bmp = doNetworkAssetLoad(localTuple, this)
-                    } else if (!cancelled) {
+                    } else if (!isCancelled) {
                         mainHandler.post { onProgressUpdate() }
                     }
                 }
 
-                if (bmp != null) {
+                if (bmp != null && !isCancelled) {
                     memoryLoader.populateCache(localTuple, bmp)
                 }
 
@@ -235,7 +270,7 @@ class CachedAppAssetLoader(
         }
 
         private fun onProgressUpdate() {
-            if (cancelled) return
+            if (isCancelled) return
 
             val imageView = imageViewRef.get()
             val textView = textViewRef.get()
@@ -253,7 +288,7 @@ class CachedAppAssetLoader(
         }
 
         private fun onPostExecute(bitmap: ScaledBitmap?) {
-            if (cancelled) return
+            if (isCancelled) return
 
             val imageView = imageViewRef.get()
             val textView = textViewRef.get()
@@ -300,15 +335,17 @@ class CachedAppAssetLoader(
     }
 
     fun queueCacheLoad(app: NvApp) {
+        if (disposed) return
         val tuple = LoaderTuple(computer, app)
 
         if (memoryLoader.loadBitmapFromCache(tuple) != null) {
             return
         }
 
-        cacheExecutor.execute {
+        submit(cacheExecutor) {
+            if (disposed) return@submit
             if (diskLoader.checkCacheExists(tuple)) {
-                return@execute
+                return@submit
             }
             doNetworkAssetLoad(tuple, null)
         }
@@ -327,6 +364,7 @@ class CachedAppAssetLoader(
         isBackground: Boolean = false,
         onLoadComplete: ImageLoadCallback? = null
     ): Boolean {
+        if (disposed) return false
         val tuple = LoaderTuple(computer, obj.app)
 
         if (!cancelPendingLoad(tuple, imgView)) {

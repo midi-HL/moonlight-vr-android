@@ -350,6 +350,7 @@ class FloatBallManager constructor(
     }
 
     @Suppress("DEPRECATION")
+    @SuppressLint("RtlHardcoded") // x/rawX and saved anchors are physical left-to-right coordinates.
     private fun initLayoutParams() {
         layoutParams = WindowManager.LayoutParams().apply {
             type = WindowManager.LayoutParams.TYPE_APPLICATION
@@ -363,7 +364,7 @@ class FloatBallManager constructor(
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
             width = ballSize
             height = ballSize
         }

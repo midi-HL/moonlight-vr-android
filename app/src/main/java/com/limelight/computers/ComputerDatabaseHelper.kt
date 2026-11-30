@@ -7,6 +7,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 
+import androidx.core.database.sqlite.transaction
+
 import com.limelight.LimeLog
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvHTTP
@@ -63,12 +65,8 @@ class ComputerDatabaseHelper(private val context: Context) :
 
         // Older helpers only advanced user_version during onUpgrade. Repair those databases
         // too, even though SQLiteOpenHelper no longer calls onUpgrade for them.
-        db.beginTransaction()
-        try {
-            migrateV1SchemaInPlace(db)
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        db.transaction {
+            migrateV1SchemaInPlace(this)
         }
     }
 

@@ -34,11 +34,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
@@ -48,6 +50,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.limelight.R
 import com.limelight.ui.isMenuConfirmKey
+import com.limelight.ui.ConfirmKeyOwnership
 import com.limelight.ui.theme.AppShapes
 import com.limelight.utils.appAccentSoftColor
 import com.limelight.utils.appAccentColor
@@ -102,16 +106,32 @@ internal fun ResolutionInputError.text(): String = stringResource(
     }
 )
 
-internal fun Modifier.handleGamepadConfirm(onConfirm: () -> Unit): Modifier =
-    onPreviewKeyEvent { event ->
-        val nativeEvent = event.nativeKeyEvent
-        if (!isMenuConfirmKey(nativeEvent.keyCode)) {
-            false
-        } else {
-            if (nativeEvent.action == KeyEvent.ACTION_UP) onConfirm()
-            true
-        }
+internal fun Modifier.handleGamepadConfirm(onConfirm: () -> Unit): Modifier = composed {
+    val ownership = remember { ConfirmKeyOwnership() }
+    DisposableEffect(Unit) {
+        onDispose { ownership.clear() }
     }
+    onFocusChanged { if (!it.isFocused) ownership.clear() }
+        .onPreviewKeyEvent { event ->
+            val nativeEvent = event.nativeKeyEvent
+            if (!isMenuConfirmKey(nativeEvent.keyCode)) {
+                false
+            } else {
+                when (nativeEvent.action) {
+                    KeyEvent.ACTION_DOWN -> ownership.down(
+                        nativeEvent.deviceId, nativeEvent.keyCode, nativeEvent.downTime, nativeEvent.repeatCount
+                    )
+                    KeyEvent.ACTION_UP -> {
+                        if (ownership.up(
+                                nativeEvent.deviceId, nativeEvent.keyCode, nativeEvent.downTime, nativeEvent.isCanceled
+                            )) onConfirm()
+                    }
+                    else -> ownership.cancel(nativeEvent.deviceId, nativeEvent.keyCode)
+                }
+                true
+            }
+        }
+}
 
 /** 焦点指示跟随当前输入模式：触控不显示，手柄或键盘切回后立即显示。 */
 @Composable

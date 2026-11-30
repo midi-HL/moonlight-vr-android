@@ -1,5 +1,6 @@
 package com.limelight
 
+import android.annotation.SuppressLint
 import android.view.Gravity
 import com.limelight.preferences.PreferenceConfiguration.ScreenPosition
 
@@ -13,6 +14,8 @@ internal data class DisplayPositionPlacement(
 
 /** Calculates a complete placement, without carrying margins from the preceding anchor. */
 internal object DisplayPositionPolicy {
+    // ScreenPosition names and saved offsets describe physical display edges, not text direction.
+    @SuppressLint("RtlHardcoded")
     fun resolve(
         position: ScreenPosition,
         streamWidth: Int,

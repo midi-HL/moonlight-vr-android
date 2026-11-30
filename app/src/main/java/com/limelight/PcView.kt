@@ -281,6 +281,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
     // Managers
     private var managerBinder: ComputerManagerService.ComputerManagerBinder? = null
+    private val serviceBindingState = ServiceBindingState()
 
     // Handlers
     private val refreshHandler = Handler(Looper.getMainLooper())
@@ -463,9 +464,11 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
         uiScope.cancel()
         easyTierController?.onDestroy()
-        if (managerBinder != null) {
+        stopComputerUpdates()
+        if (serviceBindingState.consumeForUnbind()) {
             unbindService(serviceConnection)
         }
+        managerBinder = null
         if (currentAddressDialog != null) {
             currentAddressDialog?.dismiss()
             currentAddressDialog = null
@@ -514,9 +517,11 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         // 延后 5 秒再做更新检查，避免一打开 PcView 就被对话框打断浏览
         scheduleStartupUpdateCheck()
 
-        bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
-            BIND_AUTO_CREATE
-        )
+        serviceBindingState.bind {
+            bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
+                BIND_AUTO_CREATE
+            )
+        }
 
         pcGridAdapter = PcGridAdapter(this, PreferenceConfiguration.readPreferences(this))
         pcGridAdapter.setAvatarClickListener { computer, itemView -> handleAvatarClick(computer, itemView) }

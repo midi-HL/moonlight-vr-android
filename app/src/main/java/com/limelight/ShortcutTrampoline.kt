@@ -49,6 +49,7 @@ class ShortcutTrampoline : ThemedActivity() {
     private var blockingLoadSpinner: SpinnerDialog? = null
 
     private var managerBinder: ComputerManagerService.ComputerManagerBinder? = null
+    private val serviceBindingState = ServiceBindingState()
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pollingCollectJob: Job? = null
@@ -74,10 +75,7 @@ class ShortcutTrampoline : ThemedActivity() {
                     blockingLoadSpinner?.dismiss()
                     blockingLoadSpinner = null
 
-                    if (managerBinder != null) {
-                        unbindService(serviceConnection)
-                        managerBinder = null
-                    }
+                    cleanupServiceBinding()
                     return@launch
                 }
 
@@ -207,13 +205,13 @@ class ShortcutTrampoline : ThemedActivity() {
     }
 
     private fun cleanupServiceBinding() {
-        if (managerBinder != null) {
-            pollingCollectJob?.cancel()
-            pollingCollectJob = null
-            managerBinder?.stopPolling()
+        pollingCollectJob?.cancel()
+        pollingCollectJob = null
+        managerBinder?.stopPolling()
+        if (serviceBindingState.consumeForUnbind()) {
             unbindService(serviceConnection)
-            managerBinder = null
         }
+        managerBinder = null
     }
 
     protected fun validateInput(uuidString: String?, appIdString: String?, nameString: String?): Boolean {
@@ -392,8 +390,10 @@ class ShortcutTrampoline : ThemedActivity() {
             }
         }
 
-        bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
+        serviceBindingState.bind {
+            bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
                 Service.BIND_AUTO_CREATE)
+        }
 
         blockingLoadSpinner = SpinnerDialog.displayDialog(this, resources.getString(R.string.conn_establishing_title),
                 resources.getString(R.string.applist_connect_msg), true)
@@ -408,11 +408,7 @@ class ShortcutTrampoline : ThemedActivity() {
 
         Dialog.closeDialogs()
 
-        if (managerBinder != null) {
-            managerBinder?.stopPolling()
-            unbindService(serviceConnection)
-            managerBinder = null
-        }
+        cleanupServiceBinding()
 
         finish()
     }

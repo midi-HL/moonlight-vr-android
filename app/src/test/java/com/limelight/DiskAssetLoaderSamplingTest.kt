@@ -66,4 +66,20 @@ class DiskAssetLoaderSamplingTest {
         assertEquals(1, DiskAssetLoader.capInSampleSize(1, 0, 0, 1024))
         assertEquals(8, DiskAssetLoader.capInSampleSize(0, 4900, 4900, 1024))
     }
+
+    @Test
+    fun calculatesSampleSizeForTinyArtWithoutZeroTargets() {
+        // The API < 28 caller divides source dimensions by the scaling divisor first.
+        // A 1x1 bitmap / divisor 2 used to pass reqWidth=reqHeight=0 and loop until overflow.
+        assertEquals(1, DiskAssetLoader.calculateInSampleSize(1, 1, 0, 0))
+        assertEquals(1, DiskAssetLoader.calculateInSampleSize(1, 3, 0, 1))
+        assertEquals(2, DiskAssetLoader.calculateInSampleSize(2, 2, 1, 1))
+    }
+
+    @Test
+    fun calculatesSampleSizeSafelyForInvalidAndMaximumDimensions() {
+        assertEquals(1, DiskAssetLoader.calculateInSampleSize(0, 0, 0, 0))
+        assertEquals(1, DiskAssetLoader.calculateInSampleSize(-1, 100, 1, 1))
+        assertEquals(1 shl 30, DiskAssetLoader.calculateInSampleSize(Int.MAX_VALUE, Int.MAX_VALUE, 1, 1))
+    }
 }

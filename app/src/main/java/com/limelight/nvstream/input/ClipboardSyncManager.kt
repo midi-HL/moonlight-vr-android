@@ -22,6 +22,7 @@ import java.io.FileOutputStream
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.RejectedExecutionException
 import kotlin.random.Random
 
 /**
@@ -69,7 +70,7 @@ class ClipboardSyncManager(
     // Used to suppress duplicates when the focus-regain poll sees the same
     // clip we already sent (the OnPrimaryClipChangedListener would normally
     // not refire, but the polling path will re-read it on every focus gain).
-    @Volatile private var lastDispatchedFingerprint: Long = 0L
+    private val dispatchState = ClipboardDispatchState()
 
     private var blobExecutor: ExecutorService? = null
 
@@ -96,9 +97,9 @@ class ClipboardSyncManager(
         clipboard.removePrimaryClipChangedListener(primaryClipListener)
         MoonBridge.setClipboardListener(null)
         synchronized(recentSentTokens) { recentSentTokens.clear() }
+        dispatchState.clear()
         blobExecutor?.shutdownNow()
         blobExecutor = null
-        lastDispatchedFingerprint = 0L
     }
 
     /**
@@ -198,45 +199,56 @@ class ClipboardSyncManager(
         // Suppress duplicates: focus-regain polling will re-read the same
         // clip on every focus event. We only care about new content.
         val fp = fingerprint(kind, bytes)
-        if (fp == lastDispatchedFingerprint) return
-        lastDispatchedFingerprint = fp
+        val attempt = dispatchState.begin(fp) ?: return
         if (bytes.size <= MAX_PAYLOAD_BYTES) {
-            sendInlinePayload(kind, bytes)
+            dispatchState.dispatchIfCurrent(attempt) { sendInlinePayload(kind, bytes) }
             return
         }
         if (bytes.size > BLOB_MAX_BYTES) {
+            dispatchState.failed(attempt)
             LimeLog.info("Clipboard $displayName payload size=${bytes.size} exceeds ${BLOB_MAX_BYTES} cap, dropping")
             return
         }
         val executor = blobExecutor
         val provider = nvHttpProvider
         if (executor == null || provider == null) {
+            dispatchState.failed(attempt)
             LimeLog.info("Clipboard $displayName payload size=${bytes.size} exceeds inline cap and blob transport unavailable, dropping")
             return
         }
-        executor.execute {
-            try {
-                val nvHttp = provider() ?: run {
-                    LimeLog.warning("Clipboard $displayName: NvHTTP unavailable, dropping blob upload")
-                    return@execute
+        try {
+            executor.execute {
+                try {
+                    if (!dispatchState.isCurrent(attempt)) return@execute
+                    val nvHttp = provider() ?: run {
+                        LimeLog.warning("Clipboard $displayName: NvHTTP unavailable, dropping blob upload")
+                        return@execute
+                    }
+                    val result: ClipboardBlobUploadResult = withBlobRetry("upload $displayName") {
+                        nvHttp.uploadClipboardBlob(mime, bytes)
+                    }
+                    LimeLog.info("Clipboard $displayName uploaded blob id=${result.id} size=${result.size}")
+                    val refPayload = buildRefPayload(result.id, result.mime, result.size)
+                    if (refPayload.size > MAX_PAYLOAD_BYTES) {
+                        LimeLog.warning("Clipboard REF payload size=${refPayload.size} exceeds inline cap, dropping")
+                        return@execute
+                    }
+                    dispatchState.dispatchIfCurrent(attempt) {
+                        sendInlinePayload(MoonBridge.LI_CLIPBOARD_KIND_REF, refPayload)
+                    }
+                } catch (t: Throwable) {
+                    LimeLog.warning("Clipboard $displayName blob upload failed: ${t.message}")
+                } finally {
+                    dispatchState.failed(attempt)
                 }
-                val result: ClipboardBlobUploadResult = withBlobRetry("upload $displayName") {
-                    nvHttp.uploadClipboardBlob(mime, bytes)
-                }
-                LimeLog.info("Clipboard $displayName uploaded blob id=${result.id} size=${result.size}")
-                val refPayload = buildRefPayload(result.id, result.mime, result.size)
-                if (refPayload.size > MAX_PAYLOAD_BYTES) {
-                    LimeLog.warning("Clipboard REF payload size=${refPayload.size} exceeds inline cap, dropping")
-                    return@execute
-                }
-                sendInlinePayload(MoonBridge.LI_CLIPBOARD_KIND_REF, refPayload)
-            } catch (t: Throwable) {
-                LimeLog.warning("Clipboard $displayName blob upload failed: ${t.message}")
             }
+        } catch (_: RejectedExecutionException) {
+            // stop() may retire the captured executor before this submission.
+            dispatchState.failed(attempt)
         }
     }
 
-    private fun sendInlinePayload(kind: Byte, bytes: ByteArray) {
+    private fun sendInlinePayload(kind: Byte, bytes: ByteArray): Boolean {
         val token = Random.nextInt()
         synchronized(recentSentTokens) {
             val now = System.currentTimeMillis()
@@ -252,6 +264,7 @@ class ClipboardSyncManager(
         if (rc != 0) {
             LimeLog.warning("sendClipboardData kind=$kind size=${bytes.size} rc=$rc")
         }
+        return rc == 0
     }
 
     private fun buildRefPayload(id: String, mime: String, size: Long): ByteArray {
@@ -349,7 +362,7 @@ class ClipboardSyncManager(
                     return@execute
                 }
                 val data = withBlobRetry("download id=${ref.id}") {
-                    nvHttp.downloadClipboardBlob(ref.id)
+                    nvHttp.downloadClipboardBlob(ref.id, BLOB_MAX_BYTES)
                 }
                 // Independent post-download cap: even when ref.size==0 (unknown),
                 // refuse to hand a multi-hundred-MiB buffer to the decoder.

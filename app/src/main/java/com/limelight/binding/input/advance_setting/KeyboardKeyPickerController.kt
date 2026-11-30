@@ -39,8 +39,31 @@ internal class KeyboardKeyPickerController(
     private val tabs = listOf(mainTab, navTab, numTab)
     private var page = Page.MAIN
     private var navigationNodes = emptyList<View>()
+    private val confirmOwnership = KeyActivationOwnership<View>()
+    private val focusChangeListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, _ ->
+        confirmOwnership.clear()
+    }
+    private var focusObserver: android.view.ViewTreeObserver? = null
 
     init {
+        fun registerFocusObserver() {
+            if (focusObserver?.isAlive == true) return
+            root.viewTreeObserver.also {
+                it.addOnGlobalFocusChangeListener(focusChangeListener)
+                focusObserver = it
+            }
+        }
+        // An unattached ViewTreeObserver is merged into the window observer on attach.
+        // Register only after attachment so the same listener is not added twice.
+        if (root.isAttachedToWindow) registerFocusObserver()
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = registerFocusObserver()
+            override fun onViewDetachedFromWindow(v: View) {
+                confirmOwnership.clear()
+                focusObserver?.takeIf { it.isAlive }?.removeOnGlobalFocusChangeListener(focusChangeListener)
+                focusObserver = null
+            }
+        })
         mainTab.setOnClickListener { showPage(Page.MAIN, requestContentFocus = true) }
         navTab.setOnClickListener { showPage(Page.NAV, requestContentFocus = true) }
         numTab.setOnClickListener { showPage(Page.NUM, requestContentFocus = true) }
@@ -52,6 +75,7 @@ internal class KeyboardKeyPickerController(
     }
 
     fun showPage(target: Page, requestContentFocus: Boolean) {
+        confirmOwnership.clear()
         page = target
         mainPage.visibility = if (target == Page.MAIN) View.VISIBLE else View.GONE
         navPage.visibility = if (target == Page.NAV) View.VISIBLE else View.GONE
@@ -130,7 +154,10 @@ internal class KeyboardKeyPickerController(
         }
 
         if (isConfirmKey(keyCode)) {
-            if (event.action == KeyEvent.ACTION_UP) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                confirmOwnership.down(event.deviceId, keyCode, event.downTime, view, event.repeatCount)
+            } else if (event.action == KeyEvent.ACTION_UP &&
+                confirmOwnership.up(event.deviceId, keyCode, event.downTime, view, event.isCanceled)) {
                 if (view === editableView) onEnterEditing() else view.performClick()
             }
             return event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP

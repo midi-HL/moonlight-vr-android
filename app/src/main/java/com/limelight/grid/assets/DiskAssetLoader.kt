@@ -59,8 +59,8 @@ class DiskAssetLoader(context: Context) {
                 inSampleSize = capInSampleSize(
                     calculateInSampleSize(
                         decodeOnlyOptions,
-                        decodeOnlyOptions.outWidth / sampleSize,
-                        decodeOnlyOptions.outHeight / sampleSize
+                        decodeOnlyOptions.outWidth / sampleSize.coerceAtLeast(1),
+                        decodeOnlyOptions.outHeight / sampleSize.coerceAtLeast(1)
                     ),
                     decodeOnlyOptions.outWidth,
                     decodeOnlyOptions.outHeight,
@@ -276,15 +276,25 @@ class DiskAssetLoader(context: Context) {
 
         // https://developer.android.com/topic/performance/graphics/load-bitmap.html
         fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
-            val height = options.outHeight
-            val width = options.outWidth
+            return calculateInSampleSize(options.outWidth, options.outHeight, reqWidth, reqHeight)
+        }
+
+        /** Pure dimension-based version so boundary behavior can be tested without Android bitmap APIs. */
+        fun calculateInSampleSize(width: Int, height: Int, reqWidth: Int, reqHeight: Int): Int {
+            if (width <= 0 || height <= 0) return 1
+
+            // Requested dimensions can become zero after dividing tiny art by a scaling divisor.
+            // A zero target makes the standard loop stay true even after the image is fully sampled.
+            val safeReqWidth = reqWidth.coerceAtLeast(1)
+            val safeReqHeight = reqHeight.coerceAtLeast(1)
             var inSampleSize = 1
 
-            if (height > reqHeight || width > reqWidth) {
+            if (height > safeReqHeight || width > safeReqWidth) {
                 val halfHeight = height / 2
                 val halfWidth = width / 2
 
-                while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
+                while (halfHeight / inSampleSize >= safeReqHeight && halfWidth / inSampleSize >= safeReqWidth) {
+                    if (inSampleSize > Int.MAX_VALUE / 2) break
                     inSampleSize *= 2
                 }
             }

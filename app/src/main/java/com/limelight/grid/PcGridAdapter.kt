@@ -90,8 +90,9 @@ class PcGridAdapter(
 
         if (computer.uuid!! in loadingUuids) return false
 
+        val bindingToken = imgView.getTag(R.id.grid_image) as? BoxArtBindingToken ?: return false
         loadingUuids.add(computer.uuid!!)
-        LoadBoxArtTask.execute(imgView, computer, context, this)
+        LoadBoxArtTask.execute(imgView, computer, context, this, bindingToken)
         return false
     }
 
@@ -115,7 +116,13 @@ class PcGridAdapter(
         private val executor = Executors.newSingleThreadExecutor()
         private val mainHandler = Handler(Looper.getMainLooper())
 
-        fun execute(imageView: ImageView, computer: ComputerDetails, context: Context, adapter: PcGridAdapter) {
+        fun execute(
+            imageView: ImageView,
+            computer: ComputerDetails,
+            context: Context,
+            adapter: PcGridAdapter,
+            bindingToken: BoxArtBindingToken
+        ) {
             val imageViewRef = WeakReference(imageView)
             val contextRef = WeakReference(context)
             val adapterRef = WeakReference(adapter)
@@ -129,13 +136,18 @@ class PcGridAdapter(
                     if (a != null) {
                         if (bitmap != null) {
                             a.cacheBoxArt(computer.uuid, bitmap)
+                            // Host-level load deduplication may have attached another visible
+                            // row after this request captured its ImageView. Rebind those rows
+                            // from the cache now instead of waiting for the next host poll.
+                            a.notifyDataSetChanged()
                         } else {
                             a.markLoadingComplete(computer.uuid)
                         }
                     }
 
                     val iv = imageViewRef.get()
-                    if (iv != null && bitmap != null) {
+                    if (iv != null && bitmap != null &&
+                        (iv.getTag(R.id.grid_image) as? BoxArtBindingToken)?.matches(bindingToken) == true) {
                         applyBoxArt(iv, bitmap)
                     }
                 }
@@ -239,6 +251,9 @@ class PcGridAdapter(
         val networkQualityText = view.findViewById<TextView>(R.id.grid_network_quality_text)
 
         val computer = filtered[i]
+        // Async box-art loads may finish after this recycled row is rebound to another host.
+        // Same-host rebinds may still use the outstanding host-deduplicated request.
+        imgView?.setTag(R.id.grid_image, BoxArtBindingToken(computer.details?.uuid))
         // 把 UUID 挂到 view tag 上，PcView FLIP 重排动画需要从可见 view 反查"当前显示的 PC"
         // —— 不能依赖 adapter.getItem(pos) 因为 itemList 在 sortList() 后已同步重排
         view.setTag(R.id.grid_text, computer.details?.uuid)

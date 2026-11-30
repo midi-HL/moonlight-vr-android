@@ -46,7 +46,7 @@ class AppSelectionActivity : ThemedActivity() {
     private var pcUuid: String? = null
     private var computer: ComputerDetails? = null
     private var managerBinder: ComputerManagerService.ComputerManagerBinder? = null
-    private var serviceBound = false
+    private val serviceBindingState = ServiceBindingState()
     private lateinit var appGridAdapter: AppGridAdapter
     private lateinit var bridge: AdapterRecyclerBridge
     private lateinit var recyclerView: RecyclerView
@@ -105,7 +105,7 @@ class AppSelectionActivity : ThemedActivity() {
         findViewById<android.view.View>(R.id.closeButton).setOnClickListener { finish() }
 
         val serviceIntent = Intent(this, ComputerManagerService::class.java)
-        serviceBound = bindService(serviceIntent, serviceConnection, BIND_AUTO_CREATE)
+        serviceBindingState.bind { bindService(serviceIntent, serviceConnection, BIND_AUTO_CREATE) }
     }
 
     override fun onDestroy() {
@@ -114,13 +114,12 @@ class AppSelectionActivity : ThemedActivity() {
         if (managerBinder != null) {
             managerBinder?.stopPolling()
         }
-        if (serviceBound) {
+        if (serviceBindingState.consumeForUnbind()) {
             unbindService(serviceConnection)
-            serviceBound = false
         }
         managerBinder = null
         if (::appGridAdapter.isInitialized) {
-            appGridAdapter.cancelQueuedOperations()
+            appGridAdapter.dispose()
         }
         if (::bridge.isInitialized) {
             bridge.cleanup()

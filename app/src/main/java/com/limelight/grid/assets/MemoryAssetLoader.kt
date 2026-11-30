@@ -3,6 +3,7 @@ package com.limelight.grid.assets
 import android.util.LruCache
 import com.limelight.LimeLog
 import java.lang.ref.SoftReference
+import java.util.concurrent.ConcurrentHashMap
 
 class MemoryAssetLoader {
 
@@ -61,7 +62,8 @@ class MemoryAssetLoader {
                 }
             }
         }
-        private val evictionCache = HashMap<String, SoftReference<ScaledBitmap>>()
+        // Foreground/background loaders and eviction callbacks share this cache.
+        private val evictionCache = ConcurrentHashMap<String, SoftReference<ScaledBitmap>>()
 
         private fun constructKey(tuple: CachedAppAssetLoader.LoaderTuple): String {
             return "${tuple.computer.uuid}-${tuple.app.appId}"

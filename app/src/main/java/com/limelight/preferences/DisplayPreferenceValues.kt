@@ -2,6 +2,19 @@ package com.limelight.preferences
 
 /** Maps the in-game display card to the same keys used by the settings page. */
 internal object DisplayPreferenceValues {
+    fun resolutionString(
+        nativeResolution: Boolean,
+        width: Int,
+        height: Int,
+        reverseResolution: Boolean
+    ): String = if (nativeResolution) {
+        PreferenceConfiguration.RES_NATIVE
+    } else {
+        val storedWidth = if (reverseResolution) height else width
+        val storedHeight = if (reverseResolution) width else height
+        "${storedWidth}x${storedHeight}"
+    }
+
     fun of(
         nativeResolution: Boolean,
         width: Int,
@@ -15,14 +28,9 @@ internal object DisplayPreferenceValues {
     ): Map<String, Any> {
         return PreferenceConfiguration.DISPLAY_PREFERENCE_KEYS.associateWith { key ->
             when (key) {
-                PreferenceConfiguration.RESOLUTION_PREF_STRING ->
-                    if (nativeResolution) {
-                        PreferenceConfiguration.RES_NATIVE
-                    } else {
-                        val storedWidth = if (reverseResolution) height else width
-                        val storedHeight = if (reverseResolution) width else height
-                        "${storedWidth}x${storedHeight}"
-                    }
+                PreferenceConfiguration.RESOLUTION_PREF_STRING -> resolutionString(
+                    nativeResolution, width, height, reverseResolution
+                )
                 PreferenceConfiguration.FPS_PREF_STRING -> fps.toString()
                 PreferenceConfiguration.BITRATE_PREF_STRING -> bitrate
                 PreferenceConfiguration.ADAPTIVE_BITRATE_PREF_STRING -> adaptiveBitrate

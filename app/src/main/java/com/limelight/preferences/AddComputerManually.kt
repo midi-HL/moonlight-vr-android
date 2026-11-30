@@ -5,7 +5,6 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.URI
-import java.net.URISyntaxException
 import java.util.Collections
 import java.util.concurrent.LinkedBlockingQueue
 
@@ -136,56 +135,7 @@ class AddComputerManually : ThemedActivity() {
     }
 
     private fun parseRawUserInputToUri(rawUserInput: String): URI? {
-        val colonCount = rawUserInput.count { it == ':' }
-        val likelyIPv6 = colonCount >= 2
-
-        try {
-            val uri = URI("moonlight://$rawUserInput")
-            if (!uri.host.isNullOrEmpty()) {
-                return uri
-            }
-        } catch (ignored: URISyntaxException) {}
-
-        if (likelyIPv6 && !rawUserInput.startsWith("[")) {
-            try {
-                val lastColonIndex = rawUserInput.lastIndexOf(':')
-
-                var hasPort = false
-                if (lastColonIndex > 0 && lastColonIndex < rawUserInput.length - 1) {
-                    val possiblePort = rawUserInput.substring(lastColonIndex + 1)
-                    try {
-                        val port = possiblePort.toInt()
-                        if (port in 1..65535) {
-                            hasPort = true
-                        }
-                    } catch (e: NumberFormatException) {}
-                }
-
-                val addressWithBrackets = if (hasPort) {
-                    val address = rawUserInput.substring(0, lastColonIndex)
-                    val port = rawUserInput.substring(lastColonIndex + 1)
-                    "[$address]:$port"
-                } else {
-                    "[$rawUserInput]"
-                }
-
-                val uri = URI("moonlight://$addressWithBrackets")
-                if (!uri.host.isNullOrEmpty()) {
-                    return uri
-                }
-            } catch (ignored: URISyntaxException) {}
-        }
-
-        if (!rawUserInput.startsWith("[")) {
-            try {
-                val uri = URI("moonlight://[$rawUserInput]")
-                if (!uri.host.isNullOrEmpty()) {
-                    return uri
-                }
-            } catch (ignored: URISyntaxException) {}
-        }
-
-        return null
+        return ManualComputerAddressParser.parse(rawUserInput)
     }
 
     private fun isAddWorkerCurrent(generation: Long): Boolean {
@@ -472,13 +422,7 @@ class AddComputerManually : ThemedActivity() {
     }
 
     private fun buildConnectionTarget(hostAddress: String, portTextValue: String): String {
-        return if (portTextValue.isEmpty()) {
-            hostAddress
-        } else if (hostAddress.startsWith("[") || hostAddress.count { it == ':' } < 2) {
-            "$hostAddress:$portTextValue"
-        } else {
-            "[$hostAddress]:$portTextValue"
-        }
+        return ManualComputerAddressParser.buildConnectionTarget(hostAddress, portTextValue)
     }
 
     private fun handleDoneEvent(): Boolean {

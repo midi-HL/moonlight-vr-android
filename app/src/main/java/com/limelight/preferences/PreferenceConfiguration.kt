@@ -335,11 +335,12 @@ class PreferenceConfiguration {
                 ScreenPosition.CENTER -> "center"
             }
 
-            val resolutionPreference = if (isNativeResolution) {
-                RES_NATIVE
-            } else {
-                "${width}x${height}"
-            }
+            val resolutionPreference = DisplayPreferenceValues.resolutionString(
+                nativeResolution = isNativeResolution,
+                width = width,
+                height = height,
+                reverseResolution = reverseResolution
+            )
 
             val editor = prefs.edit()
                 .putString(RESOLUTION_PREF_STRING, resolutionPreference)
@@ -521,7 +522,12 @@ class PreferenceConfiguration {
             prefs.edit()
                 .putString(
                     RESOLUTION_PREF_STRING,
-                    if (isNativeResolution) RES_NATIVE else "${width}x${height}"
+                    DisplayPreferenceValues.resolutionString(
+                        nativeResolution = isNativeResolution,
+                        width = width,
+                        height = height,
+                        reverseResolution = reverseResolution
+                    )
                 )
                 .putString(FPS_PREF_STRING, fps.toString())
                 .putInt(BITRATE_PREF_STRING, bitrate)

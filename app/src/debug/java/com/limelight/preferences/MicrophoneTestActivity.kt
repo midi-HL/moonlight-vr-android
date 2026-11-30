@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,15 +49,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
@@ -75,6 +76,7 @@ import com.limelight.binding.audio.MicrophoneTestInputDevice
 import com.limelight.binding.audio.MicrophoneTestSession
 import com.limelight.binding.audio.MicrophoneTestSnapshot
 import com.limelight.ui.ThemedAppCompatActivity
+import com.limelight.ui.ConfirmKeyOwnership
 import com.limelight.utils.UiHelper
 import com.limelight.utils.appAccentColor
 import kotlinx.coroutines.delay
@@ -470,14 +472,28 @@ private fun formatLevel(value: Float): String =
 private fun formatGain(value: Float): String =
     String.format(Locale.getDefault(), "%.1fx", value.coerceAtLeast(1f))
 
-private fun Modifier.consumeConfirm(onConfirm: () -> Unit): Modifier =
-    onPreviewKeyEvent { event ->
-        val keyCode = event.nativeKeyEvent.keyCode
-        if (keyCode != AndroidKeyEvent.KEYCODE_BUTTON_A &&
-            keyCode != AndroidKeyEvent.KEYCODE_DPAD_CENTER &&
-            keyCode != AndroidKeyEvent.KEYCODE_ENTER &&
-            keyCode != AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
-        ) return@onPreviewKeyEvent false
-        if (event.type == KeyEventType.KeyUp) onConfirm()
-        true
+private fun Modifier.consumeConfirm(onConfirm: () -> Unit): Modifier = composed {
+    val ownership = remember { ConfirmKeyOwnership() }
+    DisposableEffect(Unit) {
+        onDispose { ownership.clear() }
     }
+    onFocusChanged { if (!it.isFocused) ownership.clear() }
+        .onPreviewKeyEvent { event ->
+            val native = event.nativeKeyEvent
+            if (native.keyCode != AndroidKeyEvent.KEYCODE_BUTTON_A &&
+                native.keyCode != AndroidKeyEvent.KEYCODE_DPAD_CENTER &&
+                native.keyCode != AndroidKeyEvent.KEYCODE_ENTER &&
+                native.keyCode != AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+            ) return@onPreviewKeyEvent false
+            when (native.action) {
+                AndroidKeyEvent.ACTION_DOWN -> ownership.down(
+                    native.deviceId, native.keyCode, native.downTime, native.repeatCount
+                )
+                AndroidKeyEvent.ACTION_UP -> {
+                    if (ownership.up(native.deviceId, native.keyCode, native.downTime, native.isCanceled)) onConfirm()
+                }
+                else -> ownership.cancel(native.deviceId, native.keyCode)
+            }
+            true
+        }
+}

@@ -151,6 +151,28 @@ class GameMenuDisplaySummaryTest {
     }
 
     @Test
+    fun abrModeSelectorUsesTheSamePageActionForTouchAndKeyboardConfirmation() {
+        val opened = AtomicInteger(0)
+        composeTestRule.setContent {
+            CompactMenuFixture {
+                BitrateCard(
+                    state = displayState("1920x1080").copy(adaptiveBitrate = true),
+                    callbacks = displayCallbacks(onOpenAbrModeMenu = { opened.incrementAndGet() }),
+                    onSliderGesture = {},
+                    onConfigure = {}
+                )
+            }
+        }
+
+        val selector = composeTestRule.onNodeWithTag("abrModeSelector")
+        selector.assertIsDisplayed().performClick()
+        composeTestRule.runOnIdle { assertEquals(1, opened.get()) }
+        selector.requestFocus()
+        selector.performKeyInput { pressKey(Key.Enter) }
+        composeTestRule.runOnIdle { assertEquals(2, opened.get()) }
+    }
+
+    @Test
     fun displayScaleUsesHostStopsAndCommitsOnlyOnReleaseWhileIgnoringInputDuringApply() {
         val submitted = mutableListOf<Int>()
         var state by mutableStateOf(displayState("1920x1080").copy(
@@ -227,6 +249,7 @@ class GameMenuDisplaySummaryTest {
     }
 
     private fun displayCallbacks(
+        onOpenAbrModeMenu: () -> Unit = {},
         onOpenResolutionSheet: () -> Unit = {},
         onOpenFrameRateSheet: () -> Unit = {},
         onOpenScreenModeSheet: () -> Unit = {},
@@ -253,7 +276,7 @@ class GameMenuDisplaySummaryTest {
         onBitrateProgress = { false },
         onBitrateApply = {},
         onBitrateAdaptive = {},
-        onAbrMode = {},
+        onOpenAbrModeMenu = onOpenAbrModeMenu,
         onBitrateHapticMode = {},
         onOpenResolutionSheet = onOpenResolutionSheet,
         onOpenFrameRateSheet = onOpenFrameRateSheet,

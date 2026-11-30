@@ -123,6 +123,7 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
     // 主线程作用域，用于收集 ComputerManagerService 的 Flow。
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pollingCollectJob: Job? = null
+    private var connectionInitializationJob: Job? = null
     private var featureGuideScheduled = false
     private var initialComputerStateLoaded = false
 
@@ -172,6 +173,7 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
 
     // ==================== 服务 & 工具 ====================
     private var managerBinder: ComputerManagerService.ComputerManagerBinder? = null
+    private val serviceBindingState = ServiceBindingState()
     private var poller: ComputerManagerService.ApplistPoller? = null
     private lateinit var shortcutHelper: ShortcutHelper
     private var blockingLoadSpinner: SpinnerDialog? = null
@@ -239,45 +241,45 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         override fun onServiceConnected(className: ComponentName, binder: IBinder) {
             val localBinder = binder as ComputerManagerService.ComputerManagerBinder
 
-            uiScope.launch {
+            connectionInitializationJob?.cancel()
+            connectionInitializationJob = uiScope.launch {
                 // Wait in IO to avoid stalling the UI
-                val ready = withContext(Dispatchers.IO) {
+                val comp = withContext(Dispatchers.IO) {
                     localBinder.waitForReady()
-
-                    val comp = localBinder.getComputer(uuidString) ?: return@withContext false
-                    computer = comp
-
-                    val selectedAddress = intent.getStringExtra(SELECTED_ADDRESS_EXTRA)
-                    val selectedPort = intent.getIntExtra(SELECTED_PORT_EXTRA, -1)
-                    if (selectedAddress != null && selectedPort > 0) {
-                        computer?.activeAddress = ComputerDetails.AddressTuple(selectedAddress, selectedPort)
-                    }
-
-                    shortcutHelper.createAppViewShortcut(computer!!, true, intent.getBooleanExtra(NEW_PAIR_EXTRA, false))
-                    shortcutHelper.reportComputerShortcutUsed(computer!!)
-
-                    try {
-                        appGridAdapter = AppGridAdapter(this@AppView,
-                                PreferenceConfiguration.readPreferences(this@AppView),
-                                computer!!, localBinder.getUniqueId(),
-                                showHiddenApps)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                        return@withContext false
-                    }
-
-                    appGridAdapter?.updateHiddenApps(hiddenAppIds, true)
-                    managerBinder = localBinder
-                    localBinder.setForegroundComputer(uuidString)
-                    true
+                    localBinder.getComputer(uuidString)
                 }
 
-                if (!ready) {
+                // withContext resumes cancellably on Main. No loader, Binder or foreground
+                // registration may be published by the blocking wait after Activity teardown.
+                if (comp == null) {
                     finish()
                     return@launch
                 }
 
-                if (isFinishing || isChangingConfigurations) return@launch
+                if (isFinishing || isDestroyed || isChangingConfigurations) return@launch
+                computer = comp
+                val selectedAddress = intent.getStringExtra(SELECTED_ADDRESS_EXTRA)
+                val selectedPort = intent.getIntExtra(SELECTED_PORT_EXTRA, -1)
+                if (selectedAddress != null && selectedPort > 0) {
+                    comp.activeAddress = ComputerDetails.AddressTuple(selectedAddress, selectedPort)
+                }
+                try {
+                    appGridAdapter?.dispose()
+                    appGridAdapter = AppGridAdapter(this@AppView,
+                        PreferenceConfiguration.readPreferences(this@AppView),
+                        comp, localBinder.getUniqueId(), showHiddenApps)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    finish()
+                    return@launch
+                }
+                appGridAdapter?.updateHiddenApps(hiddenAppIds, true)
+                managerBinder = localBinder
+                localBinder.setForegroundComputer(uuidString)
+                uiScope.launch(Dispatchers.IO) {
+                    shortcutHelper.createAppViewShortcut(comp, true, intent.getBooleanExtra(NEW_PAIR_EXTRA, false))
+                    shortcutHelper.reportComputerShortcutUsed(comp)
+                }
 
                 populateAppGridWithCache()
                 startComputerUpdates()
@@ -301,6 +303,9 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         }
 
         override fun onServiceDisconnected(className: ComponentName) {
+            connectionInitializationJob?.cancel()
+            connectionInitializationJob = null
+            stopComputerUpdates()
             managerBinder = null
         }
     }
@@ -633,9 +638,11 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         }
 
         // Bind to the computer manager service
-        bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
-            BIND_AUTO_CREATE
-        )
+        serviceBindingState.bind {
+            bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
+                BIND_AUTO_CREATE
+            )
+        }
 
     }
 
@@ -1516,8 +1523,8 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         SpinnerDialog.closeDialogs(this)
         Dialog.closeDialogs()
 
-        // Cancel any pending image loading operations
-        appGridAdapter?.cancelQueuedOperations()
+        // This Activity will not reuse its private image-loader executors after destruction.
+        appGridAdapter?.dispose()
 
         // Clear background image to prevent memory leaks
         backgroundImageManager?.clearBackground()
@@ -1530,10 +1537,12 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         displayCheckRunnable?.let { displayCheckHandler.removeCallbacks(it) }
         displayCheckRunnable = null
 
+        stopComputerUpdates()
         managerBinder?.clearForegroundComputer(uuidString)
-        if (managerBinder != null) {
+        if (serviceBindingState.consumeForUnbind()) {
             unbindService(serviceConnection)
         }
+        managerBinder = null
 
         // 清理AdapterRecyclerBridge
         if (currentAdapterBridge != null) {

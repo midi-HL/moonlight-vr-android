@@ -117,7 +117,7 @@ internal data class GameMenuCallbacks(
     val onBitrateProgress: (Float) -> Boolean,
     val onBitrateApply: () -> Unit,
     val onBitrateAdaptive: (Boolean) -> Unit,
-    val onAbrMode: (String) -> Unit,
+    val onOpenAbrModeMenu: () -> Unit,
     val onBitrateHapticMode: () -> Unit,
     val onDisplaySettingsInfo: () -> Unit = {},
     val onAdaptiveBitrateInfo: () -> Unit = {},

@@ -1,5 +1,15 @@
 # 当前任务状态
 
+## 最新接续状态（2026-11-30；优先于下列历史快照）
+
+ACTIVE。本轮已完整读取外层《交接文档-Moonlight-VR-2026-11-30.md》、项目约束与工作日志，实时 HEAD 为 717a52a756371c261e8c8cabb76aad032bf50447，分支 codex/vr-audit-modern-controls；vr-target 的最新 vr-build 仍为 46221882485/success。原始 receipt 确认 1516 JVM（0 failures/errors，1 skipped）及 9 条新增 lint warning，严格交付未通过。
+
+已复核接手时 23 个 tracked dirty 路径及未跟踪 helper/tests，保留 .reviewnames.txt。候选修改覆盖确认键归属、反转分辨率、RTL 物理位置、IPv6、图片加载生命周期/缓存、服务绑定及 lint；本轮另修 ABR 菜单改走受 VR 捕获的现有子页栈、Sunshine 被拒认证缓存重新提示、格式化应用 XML 空表访问、剪贴板下载流式限额与失败重试。AppView 的服务就绪等待改为仅后台读取，UI/loader/Binder 状态在可取消返回 Main 后发布，服务断连取消初始化，销毁后不重新创建旧 loader。上述候选均待匹配 SHA 的 Actions。
+
+并行源码复审/修复继续：input 的 HID/Crown/Kishi/USB stop/calibration 历史问题正在按当前源码核实修复；VR/settings、core/network/utils、native/media/build/resources 按分区直接阅读并保存准确覆盖，未读仍记 partial。下一步：精确提交已自审候选并运行完整 Actions → 回收确认修复与全项目覆盖 → 受影响独立复审 → 最终 SHA Actions/严格产物核验 → vr-target 预发布及下载校验 → 仅限定旧产物清理 → 更新交付证据。
+
+本轮用户直接约束共用 MuMu 暂不操作，覆盖下文历史模拟器授权；未运行本地 Gradle/构建、设备 instrumentation、串流或实体输入验收。测试 APK 编译与测试执行分别记录。
+
 ## 最新接续状态（2026-11-29；优先于后文历史快照）
 
 后续进度：补丁提交 2d462a30 的 Actions 46221195981 执行 1512 项 JVM，1 failed、1 skipped。失败为原 VrBackKeyOwnershipTest 的“未见过的未来按压释放需淘汰旧归属”边界；已将旧释放保留条件限定为 downTime 小于当前按下，保留旧测试预期。原始 failed.log/JUnit 位于外层 audit_reports/ci-46221195981。下一轮同时纳入显示锚点偏移/旧边距修复，以及 AppSelection 提前退出服务解绑/重复待启动请求和外接显示电量覆盖层定时回调清理。这些新修改均待下一轮 CI；最终全项目复审仍须在匹配 SHA 回归通过后开始。

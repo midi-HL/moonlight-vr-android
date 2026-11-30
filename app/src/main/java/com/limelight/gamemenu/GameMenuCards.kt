@@ -35,8 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -932,7 +930,7 @@ internal fun BitrateCard(
             }
             if (state.adaptiveBitrate) {
                 Box(Modifier.width(IntrinsicSize.Max).align(Alignment.CenterVertically)) {
-                    AbrModeMenu(state.abrMode, callbacks.onAbrMode)
+                    AbrModeSelector(state.abrMode, callbacks.onOpenAbrModeMenu)
                 }
             }
         }
@@ -1027,63 +1025,41 @@ private fun GameMenuInfoButton(
 }
 
 @Composable
-private fun AbrModeMenu(
+private fun AbrModeSelector(
     selectedMode: String,
-    onSelect: (String) -> Unit
+    onOpen: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val accent = appAccentColor()
     val names = stringArrayResource(R.array.abr_mode_names)
     val values = stringArrayResource(R.array.abr_mode_values)
     val selectedLabel = names.getOrElse(values.indexOf(selectedMode)) { names.firstOrNull().orEmpty() }
-    Box {
-        Row(
-            modifier = Modifier
-                .height(28.dp)
-                .clip(AppShapes.small)
-                .focusProperties { canFocus = true }
-                .gamepadFocusOutline(AppShapes.small)
-                .clickable { expanded = true }
-                .padding(horizontal = GameMenuDimens.compact),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = selectedLabel,
-                color = accent,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.width(GameMenuDimens.tight))
-            Icon(
-                painter = painterResource(R.drawable.ic_arrow_right),
-                contentDescription = null,
-                tint = colorResource(R.color.game_menu_text_secondary),
-                modifier = Modifier.size(10.dp)
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            values.forEachIndexed { index, value ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = names.getOrElse(index) { value },
-                            color = if (value == selectedMode) accent else colorResource(R.color.game_menu_text_primary),
-                            fontSize = 12.sp
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelect(value)
-                    }
-                )
-            }
-        }
+    Row(
+        modifier = Modifier
+            .testTag("abrModeSelector")
+            .height(28.dp)
+            .clip(AppShapes.small)
+            .focusProperties { canFocus = true }
+            .gamepadFocusOutline(AppShapes.small)
+            .clickable(onClick = onOpen)
+            .padding(horizontal = GameMenuDimens.compact),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = selectedLabel,
+            color = accent,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.width(GameMenuDimens.tight))
+        Icon(
+            painter = painterResource(R.drawable.ic_arrow_right),
+            contentDescription = null,
+            tint = colorResource(R.color.game_menu_text_secondary),
+            modifier = Modifier.size(10.dp)
+        )
     }
 }
 

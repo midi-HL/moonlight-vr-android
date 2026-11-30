@@ -74,4 +74,32 @@ class NvAppCmdListTest {
         assertNull(apps[2].cmdList)
     }
 
+    @Test
+    fun formattedAppListIgnoresRootTextAndFieldsOutsideApps() {
+        val apps = NvHTTP.getAppListByReader(StringReader(
+            """<root status_code="200">
+              <AppTitle>Root metadata</AppTitle>
+              <App>
+                <AppTitle>Game</AppTitle><ID>1</ID>
+              </App>
+              <ID>999</ID>
+              <App><AppTitle>Desktop</AppTitle><ID>2</ID></App>
+            </root>""".trimIndent()
+        ))
+
+        assertEquals(listOf("Game", "Desktop"), apps.map { it.appName })
+        assertEquals(listOf(1, 2), apps.map { it.appId })
+    }
+
+    @Test
+    fun formattedEmptyAppListRemainsEmpty() {
+        val apps = NvHTTP.getAppListByReader(StringReader(
+            """<root status_code="200">
+              <ID>123</ID>
+            </root>""".trimIndent()
+        ))
+
+        assertEquals(0, apps.size)
+    }
+
 }

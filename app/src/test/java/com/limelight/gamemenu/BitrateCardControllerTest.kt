@@ -243,6 +243,31 @@ class BitrateCardControllerTest {
     }
 
     @Test
+    fun reversedResolutionRemainsCanonicalAcrossRepeatedReadWriteCycles() {
+        var stored = "1920x1080"
+        repeat(4) {
+            val dimensions = stored.split('x').map(String::toInt)
+            val width = dimensions[0]
+            val height = dimensions[1]
+            val displayedWidth = height
+            val displayedHeight = width
+
+            stored = DisplayPreferenceValues.resolutionString(
+                nativeResolution = false,
+                width = displayedWidth,
+                height = displayedHeight,
+                reverseResolution = true
+            )
+
+            assertEquals("1920x1080", stored)
+        }
+        assertEquals(
+            PreferenceConfiguration.RES_NATIVE,
+            DisplayPreferenceValues.resolutionString(true, 1080, 1920, reverseResolution = true)
+        )
+    }
+
+    @Test
     fun unchangedDisplayDraftDoesNotRequestApply() {
         val current = DisplaySettingsDraft("1920x1080", "60", "2")
 

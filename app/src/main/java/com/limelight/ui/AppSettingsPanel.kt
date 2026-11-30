@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -440,14 +442,7 @@ private fun SettingsShortcut(
                 if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                 else Modifier
             )
-            .onPreviewKeyEvent { event ->
-                if (event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_A) {
-                    false
-                } else {
-                    if (event.nativeKeyEvent.action == KeyEvent.ACTION_UP) onClick()
-                    true
-                }
-            }
+            .confirmKey(onClick)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -465,6 +460,33 @@ private fun SettingsShortcut(
             fontWeight = FontWeight.Medium
         )
     }
+}
+
+private fun Modifier.confirmKey(onConfirm: () -> Unit): Modifier = composed {
+    val ownership = remember { ConfirmKeyOwnership() }
+    DisposableEffect(Unit) {
+        onDispose { ownership.clear() }
+    }
+    onFocusChanged { if (!it.isFocused) ownership.clear() }
+        .onPreviewKeyEvent { event ->
+            val native = event.nativeKeyEvent
+            if (native.keyCode != KeyEvent.KEYCODE_BUTTON_A) {
+                false
+            } else {
+                when (native.action) {
+                    KeyEvent.ACTION_DOWN -> ownership.down(
+                        native.deviceId, native.keyCode, native.downTime, native.repeatCount
+                    )
+                    KeyEvent.ACTION_UP -> {
+                        if (ownership.up(native.deviceId, native.keyCode, native.downTime, native.isCanceled)) {
+                            onConfirm()
+                        }
+                    }
+                    else -> ownership.cancel(native.deviceId, native.keyCode)
+                }
+                true
+            }
+        }
 }
 
 @Composable
