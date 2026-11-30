@@ -234,6 +234,7 @@ class MediaCodecDecoderRenderer(
     var framegenSurface: Surface? = null
     @Volatile
     private var framegenOutputSwitchPending = false
+    private var codecOutputUsesFramegen = false
     private val framegenOutputSwitchReady = AtomicBoolean(false)
     private val framegenOutputSwitchRequested = AtomicBoolean(false)
     private val framegenOutputSwitchRetryCount = AtomicInteger(0)
@@ -519,9 +520,28 @@ class MediaCodecDecoderRenderer(
         return currentHdrMetadata?.copyOf()
     }
 
-    override fun setRenderTarget(renderTarget: SurfaceHolder?) {
+    override fun setRenderTarget(renderTarget: SurfaceHolder?): Unit = synchronized(codecRecoveryMonitor) {
+        val changed = this.renderTarget !== renderTarget
         this.renderTarget = renderTarget
         pyrowaveDecoder.setSurface(renderTarget?.surface)
+        val target = renderTarget?.surface
+        val decoder = videoDecoder
+        // Startup can finish while the UI changes windows. Updating the holder alone
+        // would leave an already configured codec attached to the retired output.
+        if (changed && target?.isValid == true && decoder != null && configuredFormat != null &&
+            !stopping && !isProcessingPaused && !pyrowaveDecoderActive &&
+            vrOutputSurface == null && !codecOutputUsesFramegen) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    decoder.setOutputSurface(target)
+                } else {
+                    requestVrOutputRecovery()
+                }
+            } catch (failure: RuntimeException) {
+                LimeLog.warning("Output handoff requires codec recovery: ${failure.message}")
+                requestVrOutputRecovery()
+            }
+        }
     }
 
     /**
@@ -663,7 +683,7 @@ class MediaCodecDecoderRenderer(
             return
         }
 
-        val switchAction = Runnable {
+        val switchAction = Runnable { synchronized(codecRecoveryMonitor) {
             val targetSurface = framegenSurface
             val decoder = videoDecoder
             if (!framegenOutputSwitchPending || stopping || targetSurface == null || decoder == null) {
@@ -680,6 +700,7 @@ class MediaCodecDecoderRenderer(
                 }
                 applyHdrDataSpace(targetSurface, "framegen capture")
                 decoder.setOutputSurface(targetSurface)
+                codecOutputUsesFramegen = true
                 framegenOutputSwitchPending = false
                 framegenOutputSwitchRetryCount.set(0)
                 LimeLog.info(
@@ -711,7 +732,7 @@ class MediaCodecDecoderRenderer(
                         "${t.javaClass.simpleName}: ${t.message}; staying on direct SurfaceView"
                 )
             }
-        }
+        } }
 
         codecCallbackHandler?.post(switchAction) ?: switchAction.run()
     }
@@ -1243,6 +1264,7 @@ class MediaCodecDecoderRenderer(
         }
         try {
             videoDecoder!!.configure(format, outSurface, null, 0)
+            codecOutputUsesFramegen = pendingFramegenSurface != null && outSurface === pendingFramegenSurface
         } catch (e: IllegalArgumentException) {
             // Keep growth rejection out of recovery's invalid-surface handlers. The state-error
             // path tries reset/recreation and all configuration candidates before reporting failure.

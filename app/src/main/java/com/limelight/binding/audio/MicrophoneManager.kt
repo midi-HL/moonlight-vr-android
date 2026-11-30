@@ -310,12 +310,12 @@ class MicrophoneManager(
             val target = choice?.takeIf { it.communication }?.let {
                 matchingBluetoothInput(it, inputDevices.devices())
             }
+            val key = recordingInputKey(choice, target)
             if (choice?.communication == true && requiresBluetoothRecordingBinding(choice.type) &&
                 target == null) {
                 LimeLog.warning("Bluetooth microphone recording input cannot be identified; rejecting switch")
                 false
             } else {
-                val key = target?.key ?: choice?.key ?: DEFAULT_MICROPHONE_INPUT
                 val applied = inputDevices.apply(record, key)
                 if (applied && target != null && Build.VERSION.SDK_INT >= 23 &&
                     record.preferredDevice?.id != target.id) {

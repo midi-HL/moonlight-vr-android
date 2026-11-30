@@ -29,6 +29,75 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class ExternalDisplayManagerTest {
     @Test
+    fun successfulPresentationRemovalFallsBackOnceWithoutFinishingHost() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        assumeTrue(displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isEmpty())
+        val external = checkNotNull(displays.createVirtualDisplay(
+            "Presentation removal", 320, 240, 160, null,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+        ))
+        try {
+            val intent = Intent(context, HelpActivity::class.java).setData(Uri.parse("about:blank"))
+            ActivityScenario.launch<HelpActivity>(intent).use { scenario ->
+                lateinit var manager: ExternalDisplayManager
+                lateinit var resolver: TargetDisplayResolver
+                lateinit var localView: StreamView
+                var disconnects = 0
+                val originalBrightness = 0.7f
+                scenario.onActivity { activity ->
+                    activity.window.attributes = activity.window.attributes.apply { screenBrightness = originalBrightness }
+                    localView = StreamView(activity).apply { id = R.id.surfaceView; visibility = View.VISIBLE }
+                    activity.setContentView(localView)
+                    resolver = TargetDisplayResolver(activity)
+                    manager = ExternalDisplayManager(
+                        activity, PreferenceConfiguration().apply { useExternalDisplay = true }, resolver
+                    )
+                    manager.callback = object : ExternalDisplayManager.ExternalDisplayCallback {
+                        override fun onExternalDisplayConnected(display: Display) = Unit
+                        override fun onStreamViewReady(streamView: StreamView) = Unit
+                        override fun onExternalDisplayDisconnected() { disconnects++ }
+                    }
+                    manager.initialize()
+                    assertTrue(manager.isUsingExternalDisplay())
+                    assertEquals(0.3f, activity.window.attributes.screenBrightness, 0f)
+                }
+
+                val externalDisplayId = external.display.displayId
+                val removed = CountDownLatch(1)
+                val listener = object : DisplayManager.DisplayListener {
+                    override fun onDisplayAdded(displayId: Int) = Unit
+                    override fun onDisplayChanged(displayId: Int) = Unit
+                    override fun onDisplayRemoved(displayId: Int) {
+                        if (displayId == externalDisplayId) removed.countDown()
+                    }
+                }
+                displays.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+                try {
+                    external.release()
+                    assertTrue("Display removal was not observed", removed.await(5, TimeUnit.SECONDS))
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                    scenario.onActivity { activity ->
+                        assertFalse(activity.isFinishing)
+                        assertFalse(manager.isUsingExternalDisplay())
+                        assertEquals(Display.DEFAULT_DISPLAY, resolver.currentDisplay().displayId)
+                        assertEquals(View.VISIBLE, localView.visibility)
+                        assertEquals(originalBrightness, activity.window.attributes.screenBrightness, 0f)
+                        assertEquals(1, disconnects)
+                    }
+                } finally {
+                    displays.unregisterDisplayListener(listener)
+                    scenario.onActivity { manager.cleanup() }
+                }
+            }
+        } finally {
+            external.release()
+        }
+    }
+
+    @Test
     fun failedWindowAddRestoresHiddenViewAndReleasesPresentationListener() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager

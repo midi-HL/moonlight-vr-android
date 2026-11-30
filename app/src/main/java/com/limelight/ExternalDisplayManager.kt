@@ -12,6 +12,7 @@ import android.os.Looper
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -35,6 +36,8 @@ class ExternalDisplayManager(
     private var displayListener: DisplayManager.DisplayListener? = null
     private var externalPresentation: ExternalDisplayPresentation? = null
     private var displayModeSelection: DisplayModeManager.DisplayModeSelection? = null
+    private var originalScreenBrightness: Float? = null
+    private var disconnectHandled = false
     private val batteryOverlayHandler = Handler(Looper.getMainLooper())
     private var batteryOverlay: TextView? = null
 
@@ -60,15 +63,6 @@ class ExternalDisplayManager(
 
         if (isUsingExternalDisplay()) {
             startExternalDisplayPresentation()
-            if (!isUsingExternalDisplay()) return
-
-            // Dim the local screen only after the presentation has been accepted.
-            val window = activity.window
-            if (window != null) {
-                val layoutParams = window.attributes
-                layoutParams.screenBrightness = 0.3f
-                window.attributes = layoutParams
-            }
         }
     }
 
@@ -106,6 +100,7 @@ class ExternalDisplayManager(
         val listener = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) {
                 LimeLog.info("Display added: $displayId")
+                if (displayId != Display.DEFAULT_DISPLAY) disconnectHandled = false
                 if (prefConfig.useExternalDisplay && displayId != Display.DEFAULT_DISPLAY) {
                     checkForExternalDisplay()
                     if (isUsingExternalDisplay()) {
@@ -116,17 +111,7 @@ class ExternalDisplayManager(
 
             override fun onDisplayRemoved(displayId: Int) {
                 LimeLog.info("Display removed: $displayId")
-                val wasTargetDisplay = displayId != Display.DEFAULT_DISPLAY &&
-                    targetDisplayResolver.onDisplayRemoved(displayId)
-                if (wasTargetDisplay) {
-                    dismissExternalPresentation()
-
-                    val surfaceView = activity.findViewById<View>(R.id.surfaceView)
-                    surfaceView?.visibility = View.VISIBLE
-                    Toast.makeText(activity, activity.getString(R.string.toast_external_display_disconnected), Toast.LENGTH_SHORT).show()
-
-                    callback?.onExternalDisplayDisconnected()
-                }
+                handleDisplayRemoval(displayId)
             }
 
             override fun onDisplayChanged(displayId: Int) {
@@ -138,12 +123,30 @@ class ExternalDisplayManager(
         displayManager.registerDisplayListener(listener, null)
     }
 
+    private fun handleDisplayRemoval(displayId: Int) {
+        if (displayId == Display.DEFAULT_DISPLAY || disconnectHandled ||
+            !targetDisplayResolver.onDisplayRemoved(displayId)) return
+        disconnectHandled = true
+        // Select and attach the local fallback while the Presentation holder is still alive.
+        // Its later destroy callback is then stale and cannot tear down the new output.
+        activity.findViewById<View>(R.id.surfaceView)?.visibility = View.VISIBLE
+        callback?.onExternalDisplayDisconnected()
+        dismissExternalPresentation()
+        Toast.makeText(activity, activity.getString(R.string.toast_external_display_disconnected), Toast.LENGTH_SHORT).show()
+    }
+
     private fun dismissExternalPresentation() {
         batteryOverlayHandler.removeCallbacksAndMessages(null)
         batteryOverlay?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         batteryOverlay = null
         externalPresentation?.dismiss()
         externalPresentation = null
+        originalScreenBrightness?.let { brightness ->
+            activity.window?.let { window ->
+                window.attributes = window.attributes.apply { screenBrightness = brightness }
+            }
+        }
+        originalScreenBrightness = null
     }
 
     private fun checkForExternalDisplay() {
@@ -188,13 +191,27 @@ class ExternalDisplayManager(
 
             val externalStreamView = findViewById<StreamView>(R.id.surfaceView)
             if (externalStreamView != null) {
+                val presentation = this
+                externalStreamView.holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) = Unit
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                        // Let Game attach its new output before hiding the old SurfaceView.
+                        externalStreamView.post {
+                            if (externalPresentation === presentation && holder.surface.isValid &&
+                                isUsingExternalDisplay()) {
+                                activity.findViewById<View>(R.id.surfaceView)?.visibility = View.GONE
+                            }
+                        }
+                    }
+                })
                 callback?.onStreamViewReady(externalStreamView)
             }
         }
 
         override fun onDisplayRemoved() {
+            handleDisplayRemoval(presentationDisplayId)
             super.onDisplayRemoved()
-            activity.finish()
         }
 
         fun isForDisplay(displayId: Int): Boolean = presentationDisplayId == displayId
@@ -217,6 +234,7 @@ class ExternalDisplayManager(
         }
 
         val presentation = ExternalDisplayPresentation(activity, display)
+        disconnectHandled = false
         externalPresentation = presentation
         try {
             presentation.show()
@@ -230,8 +248,10 @@ class ExternalDisplayManager(
             return
         }
 
-        val surfaceView = activity.findViewById<View>(R.id.surfaceView)
-        surfaceView?.visibility = View.GONE
+        activity.window?.let { window ->
+            if (originalScreenBrightness == null) originalScreenBrightness = window.attributes.screenBrightness
+            window.attributes = window.attributes.apply { screenBrightness = 0.3f }
+        }
 
         if (prefConfig.enablePerfOverlay) {
             val batteryTextView = TextView(activity)

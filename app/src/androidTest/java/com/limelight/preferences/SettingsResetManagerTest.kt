@@ -225,6 +225,52 @@ class SettingsResetManagerTest {
         }
     }
 
+    /** Every snapshot/export entry must honor a restore/reset owner before touching any store. */
+    @Test
+    fun exportAndSnapshotEntriesRejectConcurrentSettingsMutationBeforeAnyWrite() = isolated { context ->
+        val sync = ConfigurationSyncManager(context)
+        val snapshot = sync.localSnapshotFile().apply {
+            parentFile!!.mkdirs()
+            writeText("retained-backup")
+        }
+        val state = context.prefs("config_sync_value_state")
+        state.edit().putString("retained-history", "original").commit()
+        val before = state.all
+        runBlocking(Dispatchers.IO) {
+            val held = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val mutation = launch {
+                sync.withExclusiveSettingsMutation {
+                    held.complete(Unit)
+                    runBlocking { release.await() }
+                }
+            }
+            held.await()
+            try {
+                val competing = ConfigurationSyncManager(context)
+                val entries = listOf<Pair<String, () -> Unit>>(
+                    "export" to { competing.exportSyncPackage(); Unit },
+                    "encrypted export" to { competing.exportEncryptedSyncPackage("test-password"); Unit },
+                    "local snapshot" to { competing.writeLocalSnapshot(); Unit },
+                    "configured snapshots" to { competing.writeConfiguredSnapshots(); Unit },
+                    "external snapshot" to { competing.writeExternalSnapshot("{}"); Unit },
+                )
+                entries.forEach { (name, entry) ->
+                    val failure = runCatching(entry).exceptionOrNull()
+                    assertTrue("$name must reject the held sync lock: $failure", failure is IOException)
+                    assertEquals("$name must not overwrite an existing snapshot", "retained-backup", snapshot.readText())
+                    assertEquals("$name must not stamp intermediate sync history", before, state.all)
+                }
+            } finally {
+                release.complete(Unit)
+            }
+            mutation.join()
+            var reacquired = false
+            sync.withExclusiveSettingsMutation(lockTimeoutMillis = 0L) { reacquired = true }
+            assertTrue("Rejected entries must not leave the file lock held", reacquired)
+        }
+    }
+
     /** Retains existing sync history and verifies that later exports keep reset deletion timestamps. */
     @Test
     fun resetRetainsSyncHistoryAndRecordsDeletionsForTheNextSync() = isolated { context ->

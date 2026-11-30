@@ -89,7 +89,9 @@ internal class MicrophoneTestSession(context: android.content.Context) {
                 bluetoothRoute.activate(choice, { generation.get() == token }) { success ->
                     if (generation.get() != token) return@activate
                     if (success) createRecorder(token, choice)
-                    else publishError(appContext.getString(R.string.mic_test_error_route_activation))
+                    else finishCaptureFailure(
+                        token, appContext.getString(R.string.mic_test_error_route_activation)
+                    )
                 }
             } else {
                 createRecorder(token, choice)
@@ -234,7 +236,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
                 if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
                     PackageManager.PERMISSION_GRANTED
                 ) {
-                    publishError(appContext.getString(R.string.mic_test_error_permission))
+                    finishCaptureFailure(token, appContext.getString(R.string.mic_test_error_permission))
                     return@synchronized
                 }
                 var newRecord: AudioRecord? = null
@@ -302,11 +304,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
                     try { newRecord?.release() } catch (_: RuntimeException) { }
                     newRecord = null
                     LimeLog.warning("Microphone test failed: ${e.javaClass.simpleName}")
-                    if (generation.get() == token) {
-                        publishError(appContext.getString(R.string.mic_test_error_start))
-                        stopRecorder()
-                        bluetoothRoute.release()
-                    }
+                    finishCaptureFailure(token, appContext.getString(R.string.mic_test_error_start))
                 }
             }
         }
@@ -331,6 +329,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
             val waveform = ArrayDeque<Float>(WAVEFORM_POINTS)
             var lastPublish = 0L
             var bluetoothRouteObserved = false
+            var captureFailure: String? = null
             try {
                 while (generation.get() == token && running.get()) {
                     if (choice?.communication == true && Build.VERSION.SDK_INT >= 23) {
@@ -338,9 +337,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
                         if (routed != null && isMicrophoneTestBluetoothType(routed.type)) {
                             bluetoothRouteObserved = true
                         } else if (bluetoothRouteObserved) {
-                            publishError(
-                                appContext.getString(R.string.mic_test_error_route_lost), token
-                            )
+                            captureFailure = appContext.getString(R.string.mic_test_error_route_lost)
                             break
                         }
                     }
@@ -377,7 +374,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
                             )
                         }
                     } else if (read < 0) {
-                        publishError(appContext.getString(R.string.mic_test_error_read_code, read), token)
+                        captureFailure = appContext.getString(R.string.mic_test_error_read_code, read)
                         break
                     } else {
                         Thread.sleep(10)
@@ -387,13 +384,30 @@ internal class MicrophoneTestSession(context: android.content.Context) {
                 Thread.currentThread().interrupt()
             } catch (e: RuntimeException) {
                 LimeLog.warning("Microphone test read failed: ${e.javaClass.simpleName}")
-                publishError(appContext.getString(R.string.mic_test_error_read), token)
+                captureFailure = appContext.getString(R.string.mic_test_error_read)
             } finally {
                 cleanupCapture(token, audioRecord)
+                captureFailure?.let { message ->
+                    finishCaptureFailure(token, message)
+                }
             }
         }, "MicrophoneTestCapture")
         captureThread = thread
         thread.start()
+    }
+
+    private fun finishCaptureFailure(token: Long, message: String) {
+        MicrophoneCaptureFailureState.finish(
+            dispatch = { action -> mainHandler.post { action() } },
+            isCurrent = { generation.get() == token },
+            clearRecording = {
+                stopRecorder()
+                stopPlayback(publishChange = false)
+                clearRecording()
+            },
+            releaseRoute = { onReleased -> bluetoothRoute.release { onReleased() } },
+            publishFailure = { publish(MicrophoneTestSnapshot(error = message), token) },
+        )
     }
 
     private data class PcmMetrics(
@@ -577,7 +591,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
         try { audioRecord?.release() } catch (_: RuntimeException) { }
     }
 
-    private fun stopPlayback() {
+    private fun stopPlayback(publishChange: Boolean = true) {
         synchronized(playbackLock) {
             val track = playback
             val thread = playbackThread
@@ -586,7 +600,7 @@ internal class MicrophoneTestSession(context: android.content.Context) {
             playbackThread = null
             thread?.interrupt()
         }
-        publish(lastSnapshot)
+        if (publishChange) publish(lastSnapshot)
     }
 
     private fun clearRecording() {

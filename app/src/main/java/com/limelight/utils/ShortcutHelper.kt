@@ -26,16 +26,12 @@ class ShortcutHelper(private val context: Activity) {
 
     @TargetApi(Build.VERSION_CODES.N_MR1)
     private fun reapShortcutsForDynamicAdd() {
-        val dynamicShortcuts = sm!!.dynamicShortcuts.toMutableList()
-        while (dynamicShortcuts.isNotEmpty() && dynamicShortcuts.size >= sm.maxShortcutCountPerActivity) {
-            var maxRankShortcut = dynamicShortcuts[0]
-            for (scut in dynamicShortcuts) {
-                if (maxRankShortcut.rank < scut.rank) {
-                    maxRankShortcut = scut
-                }
-            }
-            sm.removeDynamicShortcuts(Collections.singletonList(maxRankShortcut.id))
-        }
+        DynamicShortcutReaper.reap(
+            shortcuts = sm!!.dynamicShortcuts,
+            maximum = sm.maxShortcutCountPerActivity,
+            rank = { it.rank },
+            remove = { sm.removeDynamicShortcuts(Collections.singletonList(it.id)) },
+        )
     }
 
     @TargetApi(Build.VERSION_CODES.N_MR1)

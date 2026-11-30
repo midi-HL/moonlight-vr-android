@@ -262,6 +262,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     private var pipOverlayRestoreGeneration = 0L
     private var autoEnterPip = false
     private var surfaceCreated = false
+    private val streamSurfaces = StreamSurfaceOwnership<SurfaceHolder>()
+    private var selectedStreamView: StreamView? = null
     var analyticsManager: AnalyticsManager? = null
     var streamStartTime: Long = 0
     var accumulatedStreamTime: Long = 0
@@ -504,13 +506,6 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            streamView.setOnCapturedPointerListener { _, event ->
-                usbForwarding?.consumes(event.device) == true ||
-                    touchInputHandler.handleMotionEvent(getMotionEventTargetView(), event)
-            }
-        }
-
         val connMgr = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         if (connMgr.isActiveNetworkMetered) {
             displayTransientMessage(resources.getString(R.string.conn_metered))
@@ -651,7 +646,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             return
         }
 
-        streamView.holder.addCallback(this)
+        setupStreamViewListeners(streamView)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
@@ -696,31 +691,72 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         view.setOnKeyListener(this)
         view.setInputCallbacks(this)
         findViewById<View>(R.id.backgroundTouchView)?.setOnTouchListener(this)
+        view.holder.removeCallback(this)
         view.holder.addCallback(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            view.setOnCapturedPointerListener { source, event ->
+                if (source !== selectedStreamView) true
+                else usbForwarding?.consumes(event.device) == true ||
+                    touchInputHandler.handleMotionEvent(view, event)
+            }
+        }
+    }
+
+    /** Retire the decoder before hiding/dismissing its old Surface, then bind one owner. */
+    private fun selectStreamView(view: StreamView, external: Boolean) {
+        val changed = streamSurfaces.select(view.holder)
+        selectedStreamView = view
+        surfaceCreated = streamSurfaces.isCreated(view.holder)
+        if (changed) {
+            if (connected && !streamSession.isTerminal) {
+                decoderRenderer?.pauseProcessing()
+                releaseFramegenCapture()
+                decoderRenderer?.setRenderTarget(null)
+            }
+            if (::inputCaptureProvider.isInitialized) {
+                inputCaptureProvider.disableCapture()
+                inputCaptureProvider.destroy()
+            }
+            inputCaptureProvider = if (external) {
+                InputCaptureManager.getInputCaptureProviderForExternalDisplay(this, this, view)
+            } else {
+                InputCaptureManager.getInputCaptureProvider(this, this, view)
+            }
+            setInputGrabState(grabbedInput)
+        }
+        retargetTouchContexts(view)
+        setupStreamViewListeners(view)
+        replaySelectedSurface(view)
+    }
+
+    private fun replaySelectedSurface(view: StreamView) {
+        // A Presentation may already have delivered its callbacks before the connection
+        // was ready to bind. Replay only a currently valid Surface, never a retired holder.
+        if (view.holder.surface.isValid) {
+            surfaceCreated(view.holder)
+            val frame = view.holder.surfaceFrame
+            if (frame.width() > 0 && frame.height() > 0) {
+                surfaceChanged(view.holder, 0, frame.width(), frame.height())
+            }
+        }
     }
 
     /** Create the ExternalDisplayManager callback (shared by onCreate & prepareConnection). */
     private fun createExternalDisplayCallback(): ExternalDisplayManager.ExternalDisplayCallback {
         return object : ExternalDisplayManager.ExternalDisplayCallback {
             override fun onExternalDisplayConnected(display: Display) {
-                LimeLog.info("External display connected, reinitializing input capture provider")
-                inputCaptureProvider.disableCapture()
-                inputCaptureProvider.destroy()
-                inputCaptureProvider = InputCaptureManager.getInputCaptureProviderForExternalDisplay(this@Game, this@Game)
+                LimeLog.info("External display connected: ${display.displayId}")
             }
 
             override fun onExternalDisplayDisconnected() {
                 externalStreamView = null
                 LimeLog.info("External display disconnected, cleared externalStreamView")
-                retargetTouchContexts(this@Game.streamView)
-                inputCaptureProvider.disableCapture()
-                setInputGrabState(grabbedInput)
+                selectStreamView(this@Game.streamView, external = false)
             }
 
             override fun onStreamViewReady(streamView: StreamView) {
                 externalStreamView = streamView
-                retargetTouchContexts(streamView)
-                setupStreamViewListeners(streamView)
+                selectStreamView(streamView, external = true)
                 LimeLog.info("External display StreamView ready: ${streamView.width}x${streamView.height}")
             }
         }
@@ -2446,6 +2482,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     override fun onGenericMotion(view: View, event: MotionEvent): Boolean {
+        if (view is StreamView && view !== activeStreamView) return true
         if (usbForwarding?.consumes(event.device) == true) return true
         return touchInputHandler.handleMotionEvent(view, event)
     }
@@ -2685,8 +2722,10 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             // Keep Surface callbacks blocked until the new connection and renderer exist.
             if (streamSession.prepareForReconnect()) {
                 orientationManager.connected = false
-                streamView.requestLayout()
-                streamView.invalidate()
+                val view = selectedStreamView ?: streamView
+                view.requestLayout()
+                view.invalidate()
+                replaySelectedSurface(view)
             }
         }
         finalizeVirtualControllerAfterStop(stoppedVirtualControllerVisibility)
@@ -3041,9 +3080,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (!surfaceCreated) {
-            throw IllegalStateException("Surface changed before creation!")
-        }
+        if (!streamSurfaces.acceptsChange(holder)) return
         if (destroying || isFinishing || streamSession.isTerminal || streamSession.shouldResumeSession) return
 
         val shouldPrepareFramegen =
@@ -3083,7 +3120,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             conn?.start(this.audioRenderer!!, decoderRenderer!!, streamConnectionListener)
 
             streamView.post { cursorServiceManager.syncCursorWithStream() }
-        } else if (connected && isExtremeResumeEnabled) {
+        } else if (connected) {
             streamView.post { cursorServiceManager.syncCursorWithStream() }
             audioRenderer?.resumeProcessing()
             decoderRenderer?.resumeProcessing()
@@ -3093,6 +3130,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        if (!streamSurfaces.onCreated(holder)) return
         surfaceCreated = true
 
         val outputFps = framegenPresentationFps()
@@ -3117,9 +3155,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        if (!surfaceCreated) {
-            throw IllegalStateException("Surface destroyed before creation!")
-        }
+        if (!streamSurfaces.onDestroyed(holder)) return
+        surfaceCreated = false
 
         // Detach the optional native Surface consumer before Android releases
         // the window. This is a no-op for MediaCodec and prevents a pending
@@ -3622,6 +3659,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     override fun onKey(view: View, keyCode: Int, keyEvent: KeyEvent): Boolean {
+        if (view is StreamView && view !== activeStreamView) return true
         if (usbForwarding?.consumes(keyEvent.device) == true) return true
         return when (keyEvent.action) {
             KeyEvent.ACTION_DOWN -> keyboardInputHandler.handleKeyDown(keyEvent)
@@ -3749,14 +3787,10 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     val activeStreamView: StreamView?
-        get() {
-            if (externalDisplayManager?.isUsingExternalDisplay() == true && externalStreamView != null) {
-                return externalStreamView
-            }
-            return streamView
-        }
+        get() = selectedStreamView ?: streamView
 
     fun getHandleMotionEvent(streamView: StreamView, event: MotionEvent): Boolean {
+        if (streamView !== activeStreamView) return true
         if (usbForwarding?.consumes(event.device) == true) return true
         return touchInputHandler.handleMotionEvent(streamView, event)
     }

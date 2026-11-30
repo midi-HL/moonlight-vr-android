@@ -37,8 +37,8 @@ class AndroidAudioRenderer(
     // 保存目标音量增益。默认 1.0f (100%)
     private var mTargetVolume = 1.0f
     // 标记是否处于暂停丢包状态
-    @Volatile
-    private var isProcessingPaused = false
+    private val processingGate = AudioRendererResumeGate()
+    private val isProcessingPaused: Boolean get() = processingGate.isPaused
 
     // 保存初始化的配置参数，用于重建
     private var savedAudioConfig: MoonBridge.AudioConfiguration? = null
@@ -232,8 +232,11 @@ class AndroidAudioRenderer(
 
     // --- 暂停处理 ---
     fun pauseProcessing() {
+        processingGate.pause(::releaseAudioTrackForPause)
+    }
+
+    private fun releaseAudioTrackForPause() {
         LimeLog.info("Audio: Pausing processing (releasing AudioTrack)")
-        isProcessingPaused = true
         clearAudioPresentationClock()
 
         // 释放 Spatializer
@@ -251,23 +254,34 @@ class AndroidAudioRenderer(
                     context.sendBroadcast(i)
                 }
 
+            } catch (e: Exception) {
+                LimeLog.warning("Error closing audio effects: " + e.message)
+            }
+            try {
                 systemAudioHaptics.detach()
                 currentTrack.pause()
                 currentTrack.flush()
-                currentTrack.release()
             } catch (e: Exception) {
-                LimeLog.warning("Error releasing audio track: " + e.message)
+                LimeLog.warning("Error pausing audio track: " + e.message)
+            } finally {
+                try { currentTrack.release() } catch (e: RuntimeException) {
+                    LimeLog.warning("Error releasing audio track: " + e.message)
+                }
+                track = null
             }
-            track = null
         }
     }
 
     // --- 恢复处理 ---
     fun resumeProcessing() {
+        processingGate.resume(::recreateAudioTrackAfterPause)
+    }
+
+    private fun recreateAudioTrackAfterPause(): Boolean {
         val config = savedAudioConfig
         if (config == null) {
             LimeLog.warning("Cannot resume audio: no saved configuration")
-            return
+            return false
         }
 
         LimeLog.info("Audio: Resuming processing...")
@@ -277,7 +291,7 @@ class AndroidAudioRenderer(
         val res = initializeAudioTrackInternal(config, savedSampleRate, savedSamplesPerFrame)
         if (res != 0) {
             LimeLog.severe("Failed to recreate AudioTrack: $res")
-            return
+            return false
         }
 
         // 2. 恢复 AudioFx (如果开启)
@@ -308,11 +322,13 @@ class AndroidAudioRenderer(
                 }
             } catch (e: Exception) {
                 LimeLog.warning("Error restoring audio state: " + e.message)
+                releaseAudioTrackForPause()
+                return false
             }
         }
 
-        // 4. 最后一步：解除暂停标志，允许数据写入
-        isProcessingPaused = false
+        // The gate allows decoded audio writes only after restoration has finished.
+        return true
     }
 
     override fun playDecodedAudio(audioData: ShortArray) {

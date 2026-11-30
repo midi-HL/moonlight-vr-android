@@ -1383,13 +1383,21 @@ class StreamSettings : ThemedAppCompatActivity() {
         private var multiChoiceDraft: MultiChoiceDraft? = null
         private var multiChoiceSession: Any? = null
 
-        /**
-         * 获取目标显示器（优先使用外接显示器）
-         */
+        private val displayTargets by lazy {
+            SettingsDisplayTargetCache<Display, DisplayChoiceLimits>(
+                resolve = {
+                    TargetDisplayResolver(requireContext()).resolve(
+                        PreferenceConfiguration.isExternalDisplayEnabled(requireContext())
+                    )
+                },
+                identity = { it.displayId },
+                collectLimits = { DisplayChoiceLimits.from(requireActivity(), it) },
+            )
+        }
+
+        /** Resolve the current choice; the Activity's Presentation manager is an opening snapshot. */
         private fun getTargetDisplay(): Display {
-            val settingsActivity = activity as? StreamSettings
-            return settingsActivity?.externalDisplayManager?.getTargetDisplay()
-                ?: requireActivity().windowManager.defaultDisplay
+            return displayTargets.target()
         }
 
         private fun appDialogBuilder(context: Context = requireContext()): AlertDialog.Builder {
@@ -1540,6 +1548,11 @@ class StreamSettings : ThemedAppCompatActivity() {
             initialActionId: Int? = null,
             openedWithHardwareFocus: Boolean = listView?.isInTouchMode == false
         ) {
+            // The output preference or connected displays can change while this page stays open.
+            when (pref.key) {
+                PreferenceConfiguration.RESOLUTION_PREF_STRING -> replaceSavedResolutionEntries()
+                PreferenceConfiguration.FPS_PREF_STRING -> replaceSavedFrameRateEntries()
+            }
             val entries = pref.entries ?: return
             val values = pref.entryValues?.map(CharSequence::toString) ?: return
             if (entries.size != values.size) return
@@ -1707,13 +1720,8 @@ class StreamSettings : ThemedAppCompatActivity() {
             }
         }
 
-        /** 设备能力一次计算整个视图生命周期内复用,避免每次建表都枚举解码器。 */
-        private var cachedDisplayLimits: DisplayChoiceLimits? = null
-
         private fun displayLimits(): DisplayChoiceLimits {
-            return cachedDisplayLimits
-                ?: DisplayChoiceLimits.from(requireActivity(), getTargetDisplay())
-                    .also { cachedDisplayLimits = it }
+            return displayTargets.limits()
         }
 
         private fun savedSelection(preference: DisplayChoicePreference, fallback: String): String {
@@ -2884,7 +2892,7 @@ class StreamSettings : ThemedAppCompatActivity() {
             customResolutionsDialog = null
             customFrameRatesDialog?.dismiss()
             customFrameRatesDialog = null
-            cachedDisplayLimits = null
+            displayTargets.clear()
             // 注销 adapter observer，避免泄漏
             val obs = adapterDataObserver
             if (obs != null) {

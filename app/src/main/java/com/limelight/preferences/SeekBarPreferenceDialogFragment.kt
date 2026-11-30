@@ -38,6 +38,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
     private var syncingNumber = false
     private var enteredValue: Int? = null
     private var useRecommendedBitrate = false
+    private val stepButtonCleanups = mutableListOf<() -> Unit>()
 
     private val pref: SeekBarPreference
         get() = preference as SeekBarPreference
@@ -90,6 +91,8 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
     @SuppressLint("UseCompatLoadingForDrawables")
     override fun onBindDialogView(layout: View) {
         super.onBindDialogView(layout)
+        stepButtonCleanups.forEach { it() }
+        stepButtonCleanups.clear()
 
         val pref = pref
         // 确保从持久化存储加载最新值
@@ -271,40 +274,58 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupLongPressView(view: View, direction: Int) {
         val handler = Handler(Looper.getMainLooper())
-        val isLongPressing = booleanArrayOf(false)
-
-        val repeatRunnable = object : Runnable {
-            override fun run() {
-                if (isLongPressing[0]) {
-                    adjustValue(direction)
-                    handler.postDelayed(this, LONG_PRESS_INTERVAL.toLong())
-                }
-            }
+        val controller = SeekBarStepButtonController(
+            schedule = { runnable, delay -> handler.postDelayed(runnable, delay) },
+            unschedule = { runnable -> handler.removeCallbacks(runnable) },
+            step = { adjustValue(direction) },
+        )
+        val cancelRepeat = {
+            controller.cancel()
+            view.isPressed = false
+            view.cancelLongPress()
         }
+        stepButtonCleanups += cancelRepeat
 
-        view.setOnClickListener {
-            if (!isLongPressing[0]) {
-                adjustValue(direction)
-            }
-        }
-
-        view.setOnTouchListener { _, event ->
-            when (event.action) {
+        view.setOnClickListener { controller.onClick() }
+        view.setOnTouchListener { target, event ->
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    isLongPressing[0] = false
-                    handler.postDelayed({
-                        isLongPressing[0] = true
-                        adjustValue(direction)
-                        handler.postDelayed(repeatRunnable, LONG_PRESS_INTERVAL.toLong())
-                    }, LONG_PRESS_DELAY.toLong())
+                    controller.onTouchDown()
+                    false
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    handler.removeCallbacksAndMessages(null)
-                    isLongPressing[0] = false
+                MotionEvent.ACTION_UP -> {
+                    val consumeRelease = controller.onTouchUp()
+                    if (consumeRelease) {
+                        // Consumed UP does not reach View's normal pressed-state cleanup.
+                        target.isPressed = false
+                        target.cancelLongPress()
+                    }
+                    consumeRelease
                 }
+                MotionEvent.ACTION_CANCEL -> {
+                    controller.cancel()
+                    false
+                }
+                else -> false
             }
-            false
         }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) {
+                cancelRepeat()
+            }
+        })
+    }
+
+    override fun onStop() {
+        stepButtonCleanups.forEach { it() }
+        super.onStop()
+    }
+
+    override fun onDestroyView() {
+        stepButtonCleanups.forEach { it() }
+        stepButtonCleanups.clear()
+        super.onDestroyView()
     }
 
     private fun tintDialogButtons() {
@@ -351,9 +372,6 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
     }
 
     companion object {
-        private const val LONG_PRESS_DELAY = 400
-        private const val LONG_PRESS_INTERVAL = 80
-
         fun newInstance(key: String): SeekBarPreferenceDialogFragment {
             return SeekBarPreferenceDialogFragment().apply {
                 arguments = Bundle(1).apply {

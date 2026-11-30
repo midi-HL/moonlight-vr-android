@@ -178,8 +178,10 @@ class ConfigurationSyncManager(private val context: Context) {
         }
     }
 
-    @Throws(JSONException::class)
-    fun exportSyncPackage(): String {
+    @Throws(JSONException::class, IOException::class)
+    fun exportSyncPackage(): String = withProcessSyncLock { exportSyncPackageLocked() }
+
+    private fun exportSyncPackageLocked(): String {
         // Materialize implicit defaults so restoring a fresh-install backup replaces a later list too.
         CustomResolutionsStore.load(context)
         val sections = encodeResettablePreferenceSections()
@@ -589,13 +591,13 @@ class ConfigurationSyncManager(private val context: Context) {
 
     private fun synchronizeWithExternalSnapshotLocked(): AutoSyncResult {
         return try {
-            val localPackage = exportSyncPackage()
+            val localPackage = exportSyncPackageLocked()
             val localHash = syncContentHash(localPackage)
             val externalPackages = readExternalSyncPackageRecords()
 
             if (externalPackages.isEmpty()) {
                 writeLocalSnapshot(localPackage)
-                writeExternalSnapshot(localPackage)
+                writeExternalSnapshotLocked(localPackage)
                 rememberExternalSync(localPackage, localHash)
                 return AutoSyncResult(
                     enabled = true,
@@ -611,10 +613,10 @@ class ConfigurationSyncManager(private val context: Context) {
             val externalHash = syncContentHash(externalPackage)
             if (!hasKnownExternalSyncBaseline()) {
                 val importResult = importSyncPackageLocked(externalPackage)
-                val adoptedPackage = exportSyncPackage()
+                val adoptedPackage = exportSyncPackageLocked()
                 val adoptedHash = syncContentHash(adoptedPackage)
                 writeLocalSnapshot(adoptedPackage)
-                writeExternalSnapshot(adoptedPackage)
+                writeExternalSnapshotLocked(adoptedPackage)
                 rememberExternalSync(adoptedPackage, adoptedHash)
                 return AutoSyncResult(
                     enabled = true,
@@ -630,7 +632,7 @@ class ConfigurationSyncManager(private val context: Context) {
             if (externalHash == localHash) {
                 writeLocalSnapshot(localPackage)
                 if (externalRequiresEncryptionRewrite) {
-                    writeExternalSnapshot(localPackage)
+                    writeExternalSnapshotLocked(localPackage)
                 }
                 rememberExternalSync(localPackage, localHash)
                 return AutoSyncResult(
@@ -660,7 +662,7 @@ class ConfigurationSyncManager(private val context: Context) {
                 externalRequiresEncryptionRewrite
             )
             if (writeExternal) {
-                writeExternalSnapshot(mergedPackage)
+                writeExternalSnapshotLocked(mergedPackage)
             }
             rememberExternalSync(mergedPackage, mergedHash)
 
@@ -705,6 +707,12 @@ class ConfigurationSyncManager(private val context: Context) {
             return null
         }
         return ProcessSyncLock(randomAccessFile, lock)
+    }
+
+    private fun <T> withProcessSyncLock(action: () -> T): T {
+        val processLock = acquireProcessSyncLock()
+            ?: throw IOException("Configuration sync is busy; retry creating the backup")
+        return processLock.use { action() }
     }
 
     fun rememberAutoSyncResult(result: AutoSyncResult) {
@@ -760,26 +768,29 @@ class ConfigurationSyncManager(private val context: Context) {
 
     @Throws(JSONException::class, IOException::class)
     fun writeLocalSnapshot(): LocalSnapshotInfo {
-        return writeLocalSnapshot(exportSyncPackage())
+        return withProcessSyncLock { writeLocalSnapshot(exportSyncPackageLocked()) }
     }
 
     @Throws(JSONException::class, IOException::class)
-    fun writeConfiguredSnapshots(): SnapshotWriteResult {
-        val syncPackage = exportSyncPackage()
+    fun writeConfiguredSnapshots(): SnapshotWriteResult = withProcessSyncLock {
+        val syncPackage = exportSyncPackageLocked()
         val contentHash = syncContentHash(syncPackage)
         val localSnapshot = writeLocalSnapshot(syncPackage)
         val externalSnapshot = if (isExternalSnapshotEnabled(context)) {
-            writeExternalSnapshot(syncPackage).also {
+            writeExternalSnapshotLocked(syncPackage).also {
                 rememberExternalSync(syncPackage, contentHash)
             }
         } else {
             null
         }
-        return SnapshotWriteResult(localSnapshot, externalSnapshot)
+        SnapshotWriteResult(localSnapshot, externalSnapshot)
     }
 
     @Throws(IOException::class)
-    fun writeExternalSnapshot(syncPackage: String): ExternalSnapshotInfo {
+    fun writeExternalSnapshot(syncPackage: String): ExternalSnapshotInfo =
+        withProcessSyncLock { writeExternalSnapshotLocked(syncPackage) }
+
+    private fun writeExternalSnapshotLocked(syncPackage: String): ExternalSnapshotInfo {
         val treeUri = externalSyncTreeUri(context)
             ?: throw IOException("No external sync directory selected")
         val externalSyncPackage = encryptedExternalSyncPackage(syncPackage)

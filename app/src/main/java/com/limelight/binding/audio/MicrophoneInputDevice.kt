@@ -108,6 +108,17 @@ internal fun resolvedMicrophoneInputKey(selected: String, choices: List<Micropho
 internal fun persistedMicrophoneInputKey(choice: MicrophoneInputDevice?): String =
     choice?.persistentKey ?: DEFAULT_MICROPHONE_INPUT
 
+/** Returns only a real AudioRecord input key; communication session IDs are output routes. */
+internal fun recordingInputKey(
+    choice: MicrophoneInputDevice?,
+    matchedCommunicationInput: MicrophoneInputDevice?,
+): String = when {
+    matchedCommunicationInput != null -> matchedCommunicationInput.key
+    choice?.communication == true -> DEFAULT_MICROPHONE_INPUT
+    choice != null -> choice.key
+    else -> DEFAULT_MICROPHONE_INPUT
+}
+
 /** Bind a saved identity once per manager. A missing attachment must not adopt a namesake. */
 internal class MicrophoneInputSelection(savedKey: String) {
     private var savedKey = savedKey

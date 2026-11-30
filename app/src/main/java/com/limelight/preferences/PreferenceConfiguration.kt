@@ -13,6 +13,7 @@ import android.os.Build
 import android.view.Display
 import android.view.KeyEvent
 import androidx.preference.PreferenceManager
+import com.limelight.TargetDisplayResolver
 import com.limelight.binding.audio.MicrophoneButtonPreferences
 import com.limelight.binding.input.MouseAxisCorrection
 import com.limelight.binding.input.InputDeviceSensorPolicy
@@ -1224,9 +1225,23 @@ class PreferenceConfiguration {
 
         fun getDefaultBitrate(context: Context): Int {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-            return getDefaultBitrate(
-                prefs.getString(RESOLUTION_PREF_STRING, DEFAULT_RESOLUTION) ?: DEFAULT_RESOLUTION,
-                prefs.getString(FPS_PREF_STRING, DEFAULT_FPS) ?: DEFAULT_FPS
+            return getDefaultBitrate(prefs) {
+                val display = TargetDisplayResolver(context).resolve(
+                    prefs.getBoolean(USE_EXTERNAL_DISPLAY_PREF_STRING, false)
+                )
+                DisplayChoiceLists.nativeSize(context, display)
+            }
+        }
+
+        /** Resolve Native exactly as the display choices do, without querying a display for fixed sizes. */
+        internal fun getDefaultBitrate(
+            prefs: SharedPreferences,
+            nativeSize: () -> Pair<Int, Int>?,
+        ): Int {
+            val resolution = prefs.getString(RESOLUTION_PREF_STRING, DEFAULT_RESOLUTION) ?: DEFAULT_RESOLUTION
+            val frameRate = prefs.getString(FPS_PREF_STRING, DEFAULT_FPS) ?: DEFAULT_FPS
+            return DisplayChoiceLists.recommendedBitrate(
+                resolution, frameRate, if (resolution == RES_NATIVE) nativeSize() else null
             )
         }
 
@@ -1518,7 +1533,8 @@ class PreferenceConfiguration {
             // This must happen after the preferences migration to ensure the preferences are populated
             config.bitrate = prefs.getInt(BITRATE_PREF_STRING, prefs.getInt(BITRATE_PREF_OLD_STRING, 0) * 1000)
             if (config.bitrate == 0) {
-                config.bitrate = getDefaultBitrate(context)
+                // Use this session's resolved display, including an explicitly supplied external one.
+                config.bitrate = getDefaultBitrate(prefs) { config.width to config.height }
             }
 
             config.fecPercentage = when (prefs.getString("list_fec_mode", "host")) {

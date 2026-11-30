@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 
 @TargetApi(Build.VERSION_CODES.O)
 class AndroidNativePointerCaptureProvider(
@@ -17,6 +18,19 @@ class AndroidNativePointerCaptureProvider(
 ) : AndroidPointerIconCaptureProvider(activity, targetView), InputManager.InputDeviceListener {
 
     private val inputManager: InputManager = activity.getSystemService(InputManager::class.java)
+    private val captureHandler = Handler(Looper.getMainLooper())
+    private var destroyed = false
+    private val restoreCapture = Runnable {
+        if (!destroyed && isCapturing && !isCursorVisible && targetView.hasWindowFocus() &&
+            hasCaptureCompatibleInputDevice()) targetView.requestPointerCapture()
+    }
+    private val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener {
+        onWindowFocusChanged(it)
+    }
+
+    init {
+        targetView.viewTreeObserver.addOnWindowFocusChangeListener(windowFocusListener)
+    }
 
     companion object {
         fun isCaptureProviderSupported(): Boolean {
@@ -46,28 +60,36 @@ class AndroidNativePointerCaptureProvider(
 
     override fun showCursor() {
         super.showCursor()
+        captureHandler.removeCallbacks(restoreCapture)
         inputManager.unregisterInputDeviceListener(this)
         targetView.releasePointerCapture()
     }
 
     override fun hideCursor() {
+        if (destroyed) return
         super.hideCursor()
         inputManager.registerInputDeviceListener(this, null)
-        if (hasCaptureCompatibleInputDevice()) {
+        if (targetView.hasWindowFocus() && hasCaptureCompatibleInputDevice()) {
             targetView.requestPointerCapture()
         }
     }
 
     override fun onWindowFocusChanged(focusActive: Boolean) {
+        captureHandler.removeCallbacks(restoreCapture)
         if (!focusActive || !isCapturing || isCursorVisible) {
             return
         }
 
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (hasCaptureCompatibleInputDevice()) {
-                targetView.requestPointerCapture()
-            }
-        }, 500)
+        captureHandler.postDelayed(restoreCapture, 500)
+    }
+
+    override fun destroy() {
+        destroyed = true
+        disableCapture()
+        if (targetView.viewTreeObserver.isAlive) {
+            targetView.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusListener)
+        }
+        super.destroy()
     }
 
     override fun isCapturingActive(): Boolean {
@@ -101,7 +123,8 @@ class AndroidNativePointerCaptureProvider(
     }
 
     override fun onInputDeviceAdded(deviceId: Int) {
-        if (!targetView.hasPointerCapture() && hasCaptureCompatibleInputDevice()) {
+        if (!destroyed && isCapturing && !isCursorVisible && targetView.hasWindowFocus() &&
+            !targetView.hasPointerCapture() && hasCaptureCompatibleInputDevice()) {
             targetView.requestPointerCapture()
         }
     }
