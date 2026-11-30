@@ -1,6 +1,7 @@
 @file:Suppress("DEPRECATION")
 package com.limelight
 
+import android.graphics.PixelFormat
 import com.limelight.ui.ThemedComponentActivity
 
 import com.limelight.binding.input.haptics.WaveformHapticsDevices
@@ -736,7 +737,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             surfaceCreated(view.holder)
             val frame = view.holder.surfaceFrame
             if (frame.width() > 0 && frame.height() > 0) {
-                surfaceChanged(view.holder, 0, frame.width(), frame.height())
+                surfaceChanged(view.holder, PixelFormat.RGBA_8888, frame.width(), frame.height())
             }
         }
     }

@@ -84,6 +84,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.limelight.R
 import com.limelight.ui.ExpressiveMotion
+import com.limelight.ui.ConfirmKeyOwnership
 import com.limelight.ui.UiDismissKeyHandler
 import com.limelight.ui.expressivePressFeedback
 import com.limelight.ui.theme.AppShapes
@@ -651,18 +652,34 @@ object AppActionSheet {
         focusedScale: Float = 1.02f
     ): Modifier {
         var confirmPressed by remember(interactionSource, enabled) { mutableStateOf(false) }
+        val ownership = remember(interactionSource, enabled) { ConfirmKeyOwnership() }
         return expressivePressFeedback(
             interactionSource, enabled, pressedScale, focusedScale, confirmPressed
         )
             .onFocusChanged {
                 onFocused(it.isFocused)
-                if (!it.isFocused) confirmPressed = false
+                if (!it.isFocused) {
+                    confirmPressed = false
+                    ownership.clear()
+                }
             }
             .onPreviewKeyEvent { event ->
                 val nativeEvent = event.nativeKeyEvent
                 if (enabled && nativeEvent.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                    confirmPressed = nativeEvent.action == KeyEvent.ACTION_DOWN && !nativeEvent.isCanceled
-                    if (nativeEvent.action == KeyEvent.ACTION_UP && !nativeEvent.isCanceled) onClick()
+                    when (nativeEvent.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            confirmPressed = !nativeEvent.isCanceled
+                            if (nativeEvent.isCanceled) {
+                                ownership.cancel(nativeEvent.deviceId, nativeEvent.keyCode)
+                            } else {
+                                ownership.down(nativeEvent.deviceId, nativeEvent.keyCode, nativeEvent.downTime, nativeEvent.repeatCount)
+                            }
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            confirmPressed = false
+                            if (ownership.up(nativeEvent.deviceId, nativeEvent.keyCode, nativeEvent.downTime, nativeEvent.isCanceled)) onClick()
+                        }
+                    }
                     true
                 } else {
                     false

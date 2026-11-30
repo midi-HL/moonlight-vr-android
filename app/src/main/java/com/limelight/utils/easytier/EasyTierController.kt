@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -67,6 +68,7 @@ import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.EasyTierManager
 import com.limelight.LimeLog
 import com.limelight.R
+import com.limelight.ui.ConfirmKeyOwnership
 import com.limelight.ui.theme.AppShapes
 import com.limelight.utils.AppDialogStyler
 import dalvik.system.BaseDexClassLoader
@@ -75,16 +77,29 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.limelight.utils.appAccentColor
 
-private fun Modifier.handleGamepadConfirm(onClick: () -> Unit): Modifier =
-        onPreviewKeyEvent { event ->
+@Composable
+private fun Modifier.handleGamepadConfirm(onClick: () -> Unit): Modifier {
+    val ownership = remember { ConfirmKeyOwnership() }
+    return onFocusChanged { if (!it.isFocused) ownership.clear() }
+        .onPreviewKeyEvent { event ->
             val nativeEvent = event.nativeKeyEvent
             if (nativeEvent.keyCode != KeyEvent.KEYCODE_BUTTON_A) {
                 false
             } else {
-                if (nativeEvent.action == KeyEvent.ACTION_UP) onClick()
+                when (nativeEvent.action) {
+                    KeyEvent.ACTION_DOWN -> if (nativeEvent.isCanceled) {
+                        ownership.cancel(nativeEvent.deviceId, nativeEvent.keyCode)
+                    } else {
+                        ownership.down(nativeEvent.deviceId, nativeEvent.keyCode, nativeEvent.downTime, nativeEvent.repeatCount)
+                    }
+                    KeyEvent.ACTION_UP -> if (ownership.up(
+                        nativeEvent.deviceId, nativeEvent.keyCode, nativeEvent.downTime, nativeEvent.isCanceled
+                    )) onClick()
+                }
                 true
             }
         }
+}
 
 /**
  * EasyTier功能控制器
