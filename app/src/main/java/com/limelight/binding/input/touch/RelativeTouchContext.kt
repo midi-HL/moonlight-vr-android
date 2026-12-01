@@ -66,6 +66,11 @@ class RelativeTouchContext(
 
     // 网络发送代理方法
     private val forwardedButtonsDown = HashSet<Byte>()
+    private val pendingButtonReleases = PendingButtonReleaseRegistry(
+        post = { handler.postDelayed(it, 100) },
+        remove = { handler.removeCallbacks(it) },
+        release = ::sendMouseButtonUpProxy
+    )
 
     private fun sendMouseButtonDownProxy(button: Byte) {
         if (isMouseMoveOnlyEnabled) return
@@ -77,15 +82,6 @@ class RelativeTouchContext(
         if (!forwardedButtonsDown.remove(button)) return
         conn.sendMouseButtonUp(button)
     }
-
-    // 使用代理方法替换原有的 conn 发送
-    private val buttonUpRunnables: Array<Runnable> = arrayOf(
-        Runnable { sendMouseButtonUpProxy(MouseButtonPacket.BUTTON_LEFT) },
-        Runnable { sendMouseButtonUpProxy(MouseButtonPacket.BUTTON_MIDDLE) },
-        Runnable { sendMouseButtonUpProxy(MouseButtonPacket.BUTTON_RIGHT) },
-        Runnable { sendMouseButtonUpProxy(MouseButtonPacket.BUTTON_X1) },
-        Runnable { sendMouseButtonUpProxy(MouseButtonPacket.BUTTON_X2) }
-    )
 
     //  用于处理"双击并按住"的计时器
     private var doubleTapHoldRunnable: Runnable? = null
@@ -217,6 +213,7 @@ class RelativeTouchContext(
         lastTouchY = eventY
 
         if (isNewFinger) {
+            cancelDelayedButtonUps()
             scrollScaler.reset()
             gestureScrollSpeedPercent = scrollSpeedPercent
             // 新手势开始时，取消可能存在的未确认延迟单击
@@ -338,9 +335,7 @@ class RelativeTouchContext(
 
                 // Release the mouse button in 100ms to allow for apps that use polling
                 // to detect mouse button presses.
-                val buttonUpRunnable = buttonUpRunnables[buttonIndex - 1]
-                handler.removeCallbacks(buttonUpRunnable)
-                handler.postDelayed(buttonUpRunnable, 100)
+                pendingButtonReleases.schedule(buttonIndex)
             }
         } else {
             // 无效点击，重置
@@ -423,6 +418,7 @@ class RelativeTouchContext(
     override fun cancelTouch() {
         scrollScaler.reset()
         cancelled = true
+        cancelDelayedButtonUps()
 
         cancelDragTimer()
         //  取消手势时丢弃未确认的延迟单击与尚未发出的拖拽按下；已确认的合成点击继续交付
@@ -680,6 +676,10 @@ class RelativeTouchContext(
         if (pointerCount > maxPointerCountInGesture) {
             maxPointerCountInGesture = pointerCount
         }
+    }
+
+    private fun cancelDelayedButtonUps() {
+        pendingButtonReleases.drain()
     }
 
     fun adjustMsense(sense: Double) {

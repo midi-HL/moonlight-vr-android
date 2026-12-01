@@ -7,6 +7,12 @@ import android.util.SparseArray
 import android.view.InputDevice
 import android.view.KeyEvent
 
+/** Maps both the main and numeric keypad Enter keys to the same Windows VK_RETURN packet. */
+internal fun keyboardTranslatorEnterCode(keycode: Int): Int? = when (keycode) {
+    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> 0x0d
+    else -> null
+}
+
 /**
  * Class to translate a Android key code into the codes GFE is expecting
  * @author Diego Waxemberg
@@ -113,7 +119,7 @@ class KeyboardTranslator : InputManager.InputDeviceListener {
         } else if (keycode in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12) {
             translated = (keycode - KeyEvent.KEYCODE_F1) + VK_F1
         } else {
-            translated = when (keycode) {
+            translated = keyboardTranslatorEnterCode(keycode) ?: when (keycode) {
                 KeyEvent.KEYCODE_ALT_LEFT -> 0xA4
                 KeyEvent.KEYCODE_ALT_RIGHT -> 0xA5
                 KeyEvent.KEYCODE_BACKSLASH -> 0xdc
@@ -123,7 +129,6 @@ class KeyboardTranslator : InputManager.InputDeviceListener {
                 KeyEvent.KEYCODE_CTRL_LEFT -> VK_LCONTROL
                 KeyEvent.KEYCODE_CTRL_RIGHT -> 0xA3
                 KeyEvent.KEYCODE_DEL -> VK_BACK_SPACE
-                KeyEvent.KEYCODE_ENTER -> 0x0d
                 KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_EQUALS -> 0xbb
                 KeyEvent.KEYCODE_ESCAPE -> VK_ESCAPE
                 KeyEvent.KEYCODE_FORWARD_DEL -> 0x2e

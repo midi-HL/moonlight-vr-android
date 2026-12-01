@@ -40,7 +40,7 @@
 
 ## 固定闭环、审查与发布流程（用户已确认）
 
-穿戴端范围已由用户明确为现有六个机型：Band9、Band10、Band Pro、圆形表、Redmi Watch、Redmi Watch4，交付 normal/JSC 共12 RPK；不是另建小米手环6应用。六端用本机 AIoT 工具链编译并验证源码快照、签名、版本、CRC、大小和 SHA-256。Android 同步器（插件 Android）仍用 GitHub Actions 编译并下载匹配当前提交的 APK；runner启动前失败不算构建，不用旧版本冒充新版。Moonlight 本地 Gradle禁令不变。
+本流程只针对 Moonlight VR Android。独立 Android 同步器及小米手表/手环工程已由用户明确排除；历史跨项目构建记录仅留作历史，不再作为本项目的待办或交付要求，不访问、修改或构建那些工程。所有本应用构建只走 GitHub Actions。
 
 Release核验必须同时解析实际 git tag commit 和 targetCommitish；仅修改 Release 的 target 字段不等于移动已存在的 tag。错误旧 tag 留证，最终使用新的唯一 tag，先明确绑定完整最终 SHA，再上传和下载逐文件核验。
 
@@ -50,7 +50,7 @@ Release核验必须同时解析实际 git tag commit 和 targetCommitish；仅�
 4. 所有 Gradle/JVM/lint/Android 构建只能通过 GitHub Actions；先用匹配 SHA 的 Actions 确认工作流实际执行的回归测试完整通过。仪器测试 APK 只编译时必须标为“未执行”，不能当作设备测试通过。
 5. 回归测试通过后，再调用子代理按目录分区审查整个软件代码和跨模块逻辑。不能以旧的局部审查代替全项目审查；确认问题先修复、重跑相关测试，再复审受影响部分。
 6. 审查收敛后，对最终 SHA 运行完整 GitHub Actions：JVM 测试、lint、主 APK 与 androidTest APK 构建/核验；报告和产物必须绑定同一 headSha。
-7. 最终 CI 全绿后，将本次 VR review APK 发布到 vr-target（midi-HL/moonlight-vr-android）的独立预发布 Release；不得触发或发布到上游 origin。下载 APK 到外层 deliveries/moonlight-vr-<run-id>/，核对版本、包名、文件大小与 SHA-256。
+7. 最终 CI 全绿后，将本次 VR review APK 发布到 vr-target（midi-HL/moonlight-vr-android）的独立预发布 Release；不得触发或发布到上游 origin。新建外层 deliveries/Moonlight VR <实际版本号>/，存放本应用安装包、SHA256SUMS、交付说明和核验记录。先核实 APK 的实际版本、包名、签名、大小与 SHA-256，再使用对应的版本号命名；androidTest 包放单独测试子目录，避免当成主安装包。
 8. 新 Release 和下载包校验成功后才清理旧产物：仅删除 vr-target 上同一 vr-build 工作流、同一交付分支的旧 Actions 运行及其附件，保留本次最终成功运行；仅删除旧 VR review Release 的 APK 附件和该项目 deliveries 下过期 APK，保留其说明文件、本次 Release、当前 CI 报告与新 APK。绝不删除其他工作流、其他分支或上游数据。
 9. 更新 TASK_STATE、需求/交接文档与工作日志，明确 CI、Release、下载包哈希、清理结果以及未执行的设备验收。除非用户明确暂停，不在阶段之间停下或要求用户重复授权。
 10. 用户要的是完成后的实际交付；中途状态更新不结束任务。最终答复必须列明完成了什么、修复了什么、测试中途发现及修复的问题、整体版本代号/版本号/完整提交 SHA、CI 与 Release、APK 本地绝对路径与 SHA-256、旧 CI/APK 清理数量、真实执行的测试和剩余限制。仅在真实外部阻塞且可独立工作全部完成时报告阻塞，不把计划或已编译测试当成完成。

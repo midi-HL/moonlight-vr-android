@@ -1,6 +1,18 @@
 # 当前任务状态
 
-## 2026-12-01 最新实时接续（覆盖后文历史快照）
+## 2026-12-01 Moonlight VR 交付恢复（唯一当前状态入口）
+
+用户已恢复执行，当前只交付 Moonlight VR Android。独立同步器及六个穿戴工程已排除，不再访问或处理。历史跨项目记录不构成当前待办。所有 Gradle/JVM/lint/构建只走 GitHub Actions，共享 MuMu 与实体设备保持不操作。
+
+恢复时实际源码 HEAD=264c0448693c3ce8046696fdffcef7179bf5b74b，仅未知 .reviewnames.txt 未跟踪。匹配 Actions 46521634608 success，严格核验已在 ../audit_reports/delivery-receipt-46521634608-final/receipt.json 通过：1668 JVM（1667通过、1跳过、0失败/错误），lint452 Warning/5 Hint/0 Error、相比匹配基线无新增问题，APK包名/签名/DEX/JNI及远端artifact逐文件一致。此结果不覆盖后续候选。
+
+本轮审查继续补齐输入、core/UI、音视频/native与完整改动diff，报告在 ../audit_reports/final-delivery-20261201/。新确认输入缺陷：数字小键盘Enter漏映射；连续触摸手势被上一次点击的延迟鼠标UP打断。候选源码及JVM回归正在统一复审；最终以交付收据绑定的源码SHA为准。VR review独立版本12.15.0-vr.20261201/code121500002，普通上游版本保持12.15.0/code121500001。
+
+下一步连续执行：补丁/测试独立复审→精确提交推送vr-target→最终SHA完整Actions→严格核验→唯一正确tag预发布及下载回核→限定旧产物清理→交付。最终交付目录为 ../deliveries/Moonlight VR 12.15.0-vr.20261201/，目录下 delivery-state.json 与交付说明记录最终提交、run、Release、包哈希及清理数量；未生成时不声称已交付。仪器测试只编译，真实串流、物理输入与视觉验收未执行。
+
+## 以下均为历史快照（不覆盖当前状态）
+
+### 2026-12-01 早期接续
 
 ACTIVE。当前已验证基线 HEAD 为 33d5da98835f66f95f1062c62678ff41abc514d1，匹配 Actions 46457200512 success；严格收据在 ../audit_reports/delivery-receipt-46457200512-final/receipt.json，1601 JVM/0 failures/0 errors/1 skipped。此后的 dirty 候选尚待新提交 Actions，旧绿灯不覆盖。未知 .reviewnames.txt 保留。
 

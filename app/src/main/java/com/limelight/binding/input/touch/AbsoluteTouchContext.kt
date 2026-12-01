@@ -24,6 +24,14 @@ class AbsoluteTouchContext(
     private var confirmedTap = false
 
     private val handler: Handler = Handler(Looper.getMainLooper())
+    private val pendingButtonReleases = PendingButtonReleaseRegistry(
+        post = { handler.postDelayed(it, 100) },
+        remove = { handler.removeCallbacks(it) },
+        release = { button ->
+            conn.sendMouseButtonUp(button)
+            confirmedTap = false
+        }
+    )
 
     private val longPressRunnable = Runnable {
         // This timer should have already expired, but cancel it just in case
@@ -32,7 +40,9 @@ class AbsoluteTouchContext(
         // Switch from a left click to a right click after a long press
         confirmedLongPress = true
         if (confirmedTap) {
+            cancelPendingLeftUp()
             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
+            confirmedTap = false
         }
         conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_RIGHT)
     }
@@ -40,10 +50,6 @@ class AbsoluteTouchContext(
     private val tapDownRunnable = Runnable {
         // Start our tap
         tapConfirmed()
-    }
-
-    private val leftButtonUpRunnable = Runnable {
-        conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
     }
 
     fun setTargetView(view: View) {
@@ -55,6 +61,14 @@ class AbsoluteTouchContext(
     override fun touchDownEvent(eventX: Int, eventY: Int, eventTime: Long, isNewFinger: Boolean): Boolean {
         if (!isNewFinger) {
             return true
+        }
+
+        // A previous tap may still have its delayed UP queued. Retire that callback
+        // before accepting a new DOWN so it cannot release the new gesture.
+        pendingButtonReleases.drain()
+        if (confirmedTap) {
+            conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
+            confirmedTap = false
         }
 
         lastTouchLocationX = eventX
@@ -100,12 +114,13 @@ class AbsoluteTouchContext(
             if (confirmedLongPress) {
                 conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT)
             } else if (confirmedTap) {
+                cancelPendingLeftUp()
                 conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
+                confirmedTap = false
             } else {
                 tapConfirmed()
 
-                handler.removeCallbacks(leftButtonUpRunnable)
-                handler.postDelayed(leftButtonUpRunnable, 100)
+                pendingButtonReleases.schedule(MouseButtonPacket.BUTTON_LEFT)
             }
         }
 
@@ -189,11 +204,13 @@ class AbsoluteTouchContext(
 
         cancelLongPressTimer()
         cancelTapDownTimer()
+        cancelPendingLeftUp()
 
         if (confirmedLongPress) {
             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT)
         } else if (confirmedTap) {
             conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
+            confirmedTap = false
         }
     }
 
@@ -203,6 +220,10 @@ class AbsoluteTouchContext(
         if (actionIndex == 0 && pointerCount > 1) {
             cancelTouch()
         }
+    }
+
+    private fun cancelPendingLeftUp() {
+        pendingButtonReleases.cancel(MouseButtonPacket.BUTTON_LEFT)
     }
 
     companion object {
