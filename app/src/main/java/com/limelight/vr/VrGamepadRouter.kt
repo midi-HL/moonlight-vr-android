@@ -291,11 +291,7 @@ class VrGamepadRouter {
 
     private fun menuHoldActive(deviceId: Int): Boolean =
         (isPressed(deviceId, VrKeys.BUTTON_START) && isPressed(deviceId, VrKeys.BUTTON_SELECT)) ||
-            isPressed(deviceId, VrKeys.BUTTON_MODE) ||
-            // Fallback combo: many pads report SELECT as BACK (or swallow MODE at
-            // the OS level), which made START+SELECT unreachable on some screens.
-            // L1+R1 long-press is reported reliably by virtually every pad.
-            (isPressed(deviceId, VrKeys.BUTTON_L1) && isPressed(deviceId, VrKeys.BUTTON_R1))
+            isPressed(deviceId, VrKeys.BUTTON_MODE)
 
     /** True while any START is physically held; used to recognise BACK-as-SELECT. */
     fun isStartHeld(): Boolean = pressed.any { it.keyCode == VrKeys.BUTTON_START }
