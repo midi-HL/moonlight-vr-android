@@ -23,6 +23,10 @@ data class VrSettings(
     val verticalFlip: Boolean = DEFAULT.verticalFlip,
     /** P-D7: fixed screen-space centre alignment line, drawn after zoom. */
     val showCenterAlignmentLine: Boolean = DEFAULT.showCenterAlignmentLine,
+    /** SteamVR-style environment drawn behind the panel on every screen. */
+    val environmentEnabled: Boolean = DEFAULT.environmentEnabled,
+    /** 0 = dusk horizon + grid floor, 1 = deep space, 2 = minimal dark grid. */
+    val environmentStyle: Int = DEFAULT.environmentStyle,
 ) {
     fun sanitized(): VrSettings = copy(
         screenScale = screenScale.coerceIn(MIN_SCALE, MAX_SCALE),
@@ -34,6 +38,7 @@ data class VrSettings(
         menuRepeatMs = menuRepeatMs.coerceIn(60L, 400L),
         ipdScale = ipdScale.coerceIn(0.5f, 1.6f),
         zoomScale = zoomScale.coerceIn(MIN_ZOOM, MAX_ZOOM),
+        environmentStyle = environmentStyle.coerceIn(0, 2),
     )
 
     companion object {
@@ -54,6 +59,8 @@ data class VrSettings(
             zoomScale = 1.35f,
             verticalFlip = true,
             showCenterAlignmentLine = false,
+            environmentEnabled = true,
+            environmentStyle = 0,
         )
         const val MIN_SCALE = 0.5f
         const val MAX_SCALE = 2.2f
