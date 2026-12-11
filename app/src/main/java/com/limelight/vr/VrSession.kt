@@ -659,10 +659,18 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     /** Focus may move to a native dialog without ending a host-owned BACK press. */
     internal fun onWindowInputCanceled() {
-        cancelHold()
-        router.cancelWindowInput()
+        // A focus handoff (dialog opening, IME policy flip) during the 500 ms
+        // menu hold used to cancel the gesture outright, so START+SELECT
+        // appeared to work on some screens and not others. Keep an armed,
+        // still-held gesture alive across the handoff.
+        if (!router.isMenuHoldArmed()) cancelHold()
+        router.cancelWindowInputPreservingMenu()
         tapCancelled = true
     }
+
+    internal fun isStartHeld(): Boolean = router.isStartHeld()
+
+    internal fun isSelectHeld(): Boolean = router.isSelectHeld()
 
     internal fun isInputOwnerResumed(activity: Activity): Boolean = activeActivity === activity
 
