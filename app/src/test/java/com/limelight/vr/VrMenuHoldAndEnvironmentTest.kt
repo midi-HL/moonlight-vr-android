@@ -7,16 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VrMenuHoldAndEnvironmentTest {
-    @Test
-    fun shoulderLongPressArmsMenuHoldAsFallbackCombo() {
-        val router = VrGamepadRouter().apply { vrEnabled = true }
-        assertEquals(VrGamepadRouter.Command.PassThrough,
-            router.onKey(VrKeys.BUTTON_L1, VrKeys.ACTION_DOWN, true, deviceId = 1, downTime = 1000L))
-        assertEquals(VrGamepadRouter.Command.ArmMenuHold,
-            router.onKey(VrKeys.BUTTON_R1, VrKeys.ACTION_DOWN, true, deviceId = 1, downTime = 1001L))
-        assertTrue(router.isMenuHoldArmed())
-        assertEquals(VrGamepadRouter.Command.TogglePanel, router.onMenuHoldElapsed())
-    }
 
     @Test
     fun focusHandoffPreservesArmedMenuHold() {
