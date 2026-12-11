@@ -30,6 +30,8 @@ object VrSettingsStore {
     const val K_ZOOM = "vr_zoom_scale"
     const val K_V_FLIP = "vr_vertical_flip"
     const val K_ALIGN_LINE = "vr_center_alignment_line"
+    const val K_ENVIRONMENT = "vr_environment"
+    const val K_ENVIRONMENT_STYLE = "vr_environment_style"
 
     private const val M = 1000
 
@@ -50,6 +52,8 @@ object VrSettingsStore {
             zoomScale = milli(p, K_ZOOM, VrSettings.DEFAULT.zoomScale),
             verticalFlip = p.getBoolean(K_V_FLIP, VrSettings.DEFAULT.verticalFlip),
             showCenterAlignmentLine = p.getBoolean(K_ALIGN_LINE, VrSettings.DEFAULT.showCenterAlignmentLine),
+            environmentEnabled = p.getBoolean(K_ENVIRONMENT, VrSettings.DEFAULT.environmentEnabled),
+            environmentStyle = p.getInt(K_ENVIRONMENT_STYLE, VrSettings.DEFAULT.environmentStyle),
         ).sanitized()
     }
 
@@ -70,6 +74,8 @@ object VrSettingsStore {
             .putInt(K_ZOOM, (s.zoomScale * M).roundToInt())
             .putBoolean(K_V_FLIP, s.verticalFlip)
             .putBoolean(K_ALIGN_LINE, s.showCenterAlignmentLine)
+            .putBoolean(K_ENVIRONMENT, s.environmentEnabled)
+            .putInt(K_ENVIRONMENT_STYLE, s.environmentStyle)
             .apply()
     }
 
@@ -82,7 +88,7 @@ object VrSettingsStore {
     fun isVrKey(key: String?): Boolean = when (key) {
         K_ENABLED, K_SCALE, K_DISTANCE, K_BRIGHTNESS, K_CURVATURE,
         K_HEAD, K_HEAD_SENS, K_DEAD_ZONE, K_REPEAT, K_IPD, K_RECENTER,
-        K_ZOOM, K_V_FLIP, K_ALIGN_LINE -> true
+        K_ZOOM, K_V_FLIP, K_ALIGN_LINE, K_ENVIRONMENT, K_ENVIRONMENT_STYLE -> true
         else -> false
     }
 
@@ -109,4 +115,6 @@ object VrPreferenceKeys {
     const val ZOOM = VrSettingsStore.K_ZOOM
     const val VERTICAL_FLIP = VrSettingsStore.K_V_FLIP
     const val ALIGN_LINE = VrSettingsStore.K_ALIGN_LINE
+    const val ENVIRONMENT = VrSettingsStore.K_ENVIRONMENT
+    const val ENVIRONMENT_STYLE = VrSettingsStore.K_ENVIRONMENT_STYLE
 }
