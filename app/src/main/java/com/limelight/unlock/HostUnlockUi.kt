@@ -36,6 +36,7 @@ class HostUnlockUi(
     private val onOverlayVisibilityChanged: () -> Unit = {}
 ) {
     enum class Availability { AVAILABLE, NOT_ENROLLED, UNSUPPORTED }
+    private val promptOwnership = HostUnlockPromptOwnership()
 
     private var cancellationSignal: CancellationSignal? = null
         set(value) {
@@ -67,7 +68,7 @@ class HostUnlockUi(
 
     /** Asks for the host PIN, encrypts it behind a fingerprint and hands the PIN to [onSaved]. */
     fun showSetup(hostUuid: String, hostName: String, onSaved: (CharArray) -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !ensureAvailable()) return
+        if (promptOwnership.isClosed || Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !ensureAvailable()) return
 
         val builder = AlertDialog.Builder(activity, R.style.AppDialogStyle)
         val dialogContext = builder.context
@@ -104,6 +105,11 @@ class HostUnlockUi(
         }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (promptOwnership.isClosed) {
+                    input.text?.clear()
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
                 val text = input.text
                 val pin = CharArray(text.length) { text[it] }
                 text.clear()
@@ -139,7 +145,7 @@ class HostUnlockUi(
         description: String,
         onPin: (CharArray) -> Unit
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        if (promptOwnership.isClosed || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         val cipher = try {
             HostUnlockCredentialStore.createDecryptCipher(activity, hostUuid)
         } catch (_: KeyPermanentlyInvalidatedException) {
@@ -166,11 +172,19 @@ class HostUnlockUi(
 
     /** Asks before typing a freshly saved PIN when the host lock state is unknown. */
     fun confirmUnlockNow(pin: CharArray, onConfirm: (CharArray) -> Unit) {
+        if (promptOwnership.isClosed) {
+            Arrays.fill(pin, '\u0000')
+            return
+        }
         var consumed = false
         val dialog = AlertDialog.Builder(activity, R.style.AppDialogStyle)
             .setTitle(R.string.host_unlock_saved_title)
             .setMessage(R.string.host_unlock_saved_message)
             .setPositiveButton(R.string.host_unlock_now) { _, _ ->
+                if (promptOwnership.isClosed) {
+                    Arrays.fill(pin, '\u0000')
+                    return@setPositiveButton
+                }
                 consumed = true
                 onConfirm(pin)
             }
@@ -186,10 +200,13 @@ class HostUnlockUi(
     }
 
     fun showStillLocked(onReset: () -> Unit) {
+        if (promptOwnership.isClosed) return
         val dialog = AlertDialog.Builder(activity, R.style.AppDialogStyle)
             .setTitle(R.string.host_unlock_still_locked_title)
             .setMessage(R.string.host_unlock_still_locked_message)
-            .setPositiveButton(R.string.host_unlock_reset_pin) { _, _ -> onReset() }
+            .setPositiveButton(R.string.host_unlock_reset_pin) { _, _ ->
+                if (!promptOwnership.isClosed) onReset()
+            }
             .setNegativeButton(R.string.host_unlock_close, null)
             .create()
         dialog.setOnDismissListener {
@@ -202,12 +219,16 @@ class HostUnlockUi(
 
     /** Dismisses a pending biometric prompt, e.g. because the host was unlocked elsewhere. */
     fun cancelPrompt() {
-        cancellationSignal?.cancel()
+        val signal = cancellationSignal
+        cancellationSignal = null
+        // Retire ownership before framework cancellation can deliver another callback.
+        promptOwnership.cancel()
+        signal?.cancel()
     }
 
     fun release() {
-        cancellationSignal?.cancel()
-        cancellationSignal = null
+        promptOwnership.close()
+        cancelPrompt()
         activeDialog?.dismiss()
         activeDialog = null
     }
@@ -263,17 +284,20 @@ class HostUnlockUi(
         onCancel: () -> Unit = {},
         onSuccess: (Cipher) -> Unit
     ) {
+        cancelPrompt()
+        val owner = promptOwnership.begin(onCancel) ?: return
         val executor = ContextCompat.getMainExecutor(activity)
         val signal = CancellationSignal()
         cancellationSignal = signal
 
+        try {
         val prompt = BiometricPrompt.Builder(activity)
             .setTitle(activity.getString(R.string.host_unlock_prompt_title))
             .setSubtitle(hostName)
             .setDescription(description)
             .setNegativeButton(activity.getString(R.string.dialog_button_cancel), executor) { _, _ ->
+                if (!promptOwnership.cancel(owner)) return@setNegativeButton
                 if (cancellationSignal === signal) cancellationSignal = null
-                onCancel()
             }
             .apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setConfirmationRequired(false)
@@ -286,19 +310,21 @@ class HostUnlockUi(
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    if (cancellationSignal === signal) cancellationSignal = null
                     val authenticated = result.cryptoObject?.cipher
                     if (authenticated == null) {
-                        onCancel()
+                        if (!promptOwnership.cancel(owner)) return
+                        if (cancellationSignal === signal) cancellationSignal = null
                         toast(R.string.host_unlock_error)
                         return
                     }
+                    if (!promptOwnership.complete(owner)) return
+                    if (cancellationSignal === signal) cancellationSignal = null
                     onSuccess(authenticated)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    if (!promptOwnership.cancel(owner)) return
                     if (cancellationSignal === signal) cancellationSignal = null
-                    onCancel()
                     if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED &&
                         !errString.isNullOrEmpty()
@@ -308,6 +334,13 @@ class HostUnlockUi(
                 }
             }
         )
+        } catch (error: RuntimeException) {
+            if (promptOwnership.cancel(owner)) {
+                if (cancellationSignal === signal) cancellationSignal = null
+                LimeLog.warning("Host unlock: failed to start biometric prompt: $error")
+                toast(R.string.host_unlock_error)
+            }
+        }
     }
 
     private fun toast(resId: Int) {

@@ -10,6 +10,7 @@
 #include "extract/extract.hpp"
 #include "extract/trans.hpp"
 #include "fsr_upscaler.hpp"
+#include "framegen_present_policy.hpp"
 
 #include "yuv_to_rgba.comp.spv.h"
 #include "yuv_to_rgba16f.comp.spv.h"
@@ -3447,9 +3448,22 @@ bool dispatchYuvToRgbaLocked(DecoderAhbImport& decoderImport,
     int64_t upscaleWaitMs = -1;
     AHardwareBuffer* interpAhb = !g_context->outputs.empty() ? g_context->outputs[0].get() : nullptr;
     bool interpUpscaled = false;
-    if (showInterp && upscaleInterpLocked(logThisFrame, &upscaleWaitMs)) {
-        interpAhb = g_context->interpOutput.get();
-        interpUpscaled = true;
+    if (showInterp) {
+        interpUpscaled = upscaleInterpLocked(logThisFrame, &upscaleWaitMs);
+        interpAhb = selectInterpolationPresentBuffer(
+            interpAhb, g_context->interpOutput.get(), interpUpscaled,
+            g_context->ahbFormat, g_context->presentAhbFormat);
+        if (interpAhb == nullptr) {
+            // The raw LSFG output is in the working format. In HDR mode this
+            // is FP16 while the presentation path is RGB10A2; enqueueing it
+            // would make the presenter reinterpret each row with the wrong
+            // bytes-per-pixel and produce corrupt output. Drop this frame pair
+            // before enqueue, leaving the previously presented frame intact.
+            LOGW("stage3.3c: dropping interpolation frame after upscale failure "
+                 "due to format mismatch source=0x%x present=0x%x",
+                 g_context->ahbFormat, g_context->presentAhbFormat);
+            return false;
+        }
     }
     const auto b0 = std::chrono::steady_clock::now();
     if (showInterp) {
