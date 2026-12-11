@@ -1491,7 +1491,17 @@
         <CheckBoxPreference
             android:key="vr_environment"
             android:title="VR background environment"
-            android:summary="SteamVR-style scene behind the panel on every screen; style is chosen in the in-VR panel"
+            android:summary="SteamVR-style scene behind the panel on every screen"
             android:defaultValue="true" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="vr_environment_style"
+            android:title="VR background style"
+            android:summary="0 = dusk horizon, 1 = deep space, 2 = minimal grid"
+            android:defaultValue="0"
+            seekbar:min="0"
+            android:max="2"
+            seekbar:step="1"
+            seekbar:keyStep="1"
+            android:text="" />
     </PreferenceCategory>
 </PreferenceScreen>
