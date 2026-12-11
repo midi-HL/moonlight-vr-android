@@ -1488,5 +1488,10 @@
             android:title="@string/title_vr_align_line"
             android:summary="@string/summary_vr_align_line"
             android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="vr_environment"
+            android:title="VR background environment"
+            android:summary="SteamVR-style scene behind the panel on every screen; style is chosen in the in-VR panel"
+            android:defaultValue="true" />
     </PreferenceCategory>
 </PreferenceScreen>
