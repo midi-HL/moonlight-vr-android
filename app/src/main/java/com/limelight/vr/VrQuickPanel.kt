@@ -38,6 +38,10 @@ object VrQuickPanel {
             VrSettings.MIN_ZOOM, VrSettings.MAX_ZOOM, VrSettings.ZOOM_STEP) { "%.2fx".format(it) },
         Row(VrSettingsStore.K_V_FLIP, "串流上下翻转", Kind.TOGGLE),
         Row(VrSettingsStore.K_ALIGN_LINE, "中心辅助线", Kind.TOGGLE),
+        Row(VrSettingsStore.K_ENVIRONMENT, "VR 背景环境", Kind.TOGGLE),
+        Row(VrSettingsStore.K_ENVIRONMENT_STYLE, "背景样式", Kind.RANGE, 0f, 2f, 1f) {
+            when (it.roundToInt()) { 1 -> "深空"; 2 -> "极简网格"; else -> "黄昏地平线" }
+        },
         Row("vr_recenter_now", "立即重置中心点", Kind.ACTION),
         Row("vr_exit", "退出 VR", Kind.ACTION),
     )
@@ -57,6 +61,8 @@ object VrQuickPanel {
         VrSettingsStore.K_ZOOM -> settings.zoomScale
         VrSettingsStore.K_V_FLIP -> if (settings.verticalFlip) 1f else 0f
         VrSettingsStore.K_ALIGN_LINE -> if (settings.showCenterAlignmentLine) 1f else 0f
+        VrSettingsStore.K_ENVIRONMENT -> if (settings.environmentEnabled) 1f else 0f
+        VrSettingsStore.K_ENVIRONMENT_STYLE -> settings.environmentStyle.toFloat()
         else -> 0f
     }
 
@@ -84,6 +90,8 @@ object VrQuickPanel {
             VrSettingsStore.K_ZOOM -> settings.copy(zoomScale = v)
             VrSettingsStore.K_V_FLIP -> settings.copy(verticalFlip = v >= 0.5f)
             VrSettingsStore.K_ALIGN_LINE -> settings.copy(showCenterAlignmentLine = v >= 0.5f)
+            VrSettingsStore.K_ENVIRONMENT -> settings.copy(environmentEnabled = v >= 0.5f)
+            VrSettingsStore.K_ENVIRONMENT_STYLE -> settings.copy(environmentStyle = v.roundToInt())
             else -> settings
         }.sanitized()
     }
