@@ -291,9 +291,48 @@ class VrGamepadRouter {
 
     private fun menuHoldActive(deviceId: Int): Boolean =
         (isPressed(deviceId, VrKeys.BUTTON_START) && isPressed(deviceId, VrKeys.BUTTON_SELECT)) ||
-            isPressed(deviceId, VrKeys.BUTTON_MODE)
+            isPressed(deviceId, VrKeys.BUTTON_MODE) ||
+            // Fallback combo: many pads report SELECT as BACK (or swallow MODE at
+            // the OS level), which made START+SELECT unreachable on some screens.
+            // L1+R1 long-press is reported reliably by virtually every pad.
+            (isPressed(deviceId, VrKeys.BUTTON_L1) && isPressed(deviceId, VrKeys.BUTTON_R1))
+
+    /** True while any START is physically held; used to recognise BACK-as-SELECT. */
+    fun isStartHeld(): Boolean = pressed.any { it.keyCode == VrKeys.BUTTON_START }
+
+    fun isSelectHeld(): Boolean = pressed.any { it.keyCode == VrKeys.BUTTON_SELECT }
+
+    /** True while a menu long-press gesture is armed and still physically held. */
+    fun isMenuHoldArmed(): Boolean = menuDevice?.let { menuHoldActive(it) } == true
+
+    /**
+     * Window focus loss (dialog/IME handoff) must not kill an in-flight menu
+     * gesture: the user is still holding the buttons, only the focused window
+     * changed. Keep the menu buttons' pressed state and the armed device;
+     * everything else is cancelled exactly like [cancelWindowInput].
+     */
+    fun cancelWindowInputPreservingMenu() {
+        val device = menuDevice
+        if (device == null || !menuHoldActive(device)) {
+            cancelWindowInput()
+            return
+        }
+        val keep = pressed.filter { it.deviceId == device && it.keyCode in MENU_KEYS }.toSet()
+        forwardedReleases.addAll(pressed.filterNot { it in captured || it in keep })
+        pressed.retainAll(keep)
+        captured.retainAll(keep)
+        pressTimes.keys.retainAll(keep)
+        lastHatDirection = 0
+        lastHatMs = Long.MIN_VALUE
+        navHatDirection = 0
+        resetAxisHold()
+    }
 
     companion object {
+        private val MENU_KEYS = setOf(
+            VrKeys.BUTTON_START, VrKeys.BUTTON_SELECT, VrKeys.BUTTON_MODE,
+            VrKeys.BUTTON_L1, VrKeys.BUTTON_R1,
+        )
         /** Keep DOWN/UP classification stable across a VR or menu visibility transition. */
         fun isControllerKeyCode(keyCode: Int): Boolean =
             keyCode in VrKeys.BUTTON_A..VrKeys.BUTTON_MODE ||
