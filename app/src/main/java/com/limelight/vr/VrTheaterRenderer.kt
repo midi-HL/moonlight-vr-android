@@ -69,6 +69,74 @@ class VrTheaterRenderer(
                 gl_FragColor = vec4(texture2D(uTexture, uv).rgb * uBrightness, 1.0);
             }
         """
+
+        // SteamVR-style environment: a head-tracked procedural scene (gradient
+        // sky, horizon glow, grid floor, stars) ray-cast per fragment behind
+        // the panel, so every screen floats inside a place instead of black.
+        private const val ENV_VERTEX_SHADER = """
+            attribute vec2 aNdc;
+            varying vec2 vNdc;
+            void main() {
+                vNdc = aNdc;
+                gl_Position = vec4(aNdc, 0.999, 1.0);
+            }
+        """
+        private const val ENV_FRAGMENT_SHADER = """
+            precision highp float;
+            varying vec2 vNdc;
+            uniform vec4 uProj;      // proj[0], proj[5], proj[8], proj[9]
+            uniform mat3 uHeadInv;   // view -> world rotation (no translation)
+            uniform float uStyle;    // 0 dusk, 1 deep space, 2 minimal grid
+            float hash(vec3 p) {
+                p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+                p *= 17.0;
+                return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+            }
+            void main() {
+                vec3 viewDir = normalize(vec3(
+                    (vNdc.x + uProj.z) / uProj.x,
+                    (vNdc.y + uProj.w) / uProj.y,
+                    -1.0));
+                vec3 dir = normalize(uHeadInv * viewDir);
+                float h = dir.y;
+                vec3 col;
+                if (uStyle < 0.5) {
+                    // Dusk: deep indigo zenith -> teal -> warm horizon band.
+                    col = mix(vec3(0.015, 0.02, 0.06), vec3(0.05, 0.10, 0.22),
+                              smoothstep(-0.1, 0.65, h));
+                    col = mix(col, vec3(0.85, 0.42, 0.22),
+                              pow(max(0.0, 1.0 - abs(h + 0.02) * 4.5), 3.0) * 0.55);
+                    col = mix(col, vec3(0.02, 0.03, 0.07), smoothstep(-0.02, -0.45, h));
+                } else if (uStyle < 1.5) {
+                    col = mix(vec3(0.008, 0.01, 0.03), vec3(0.03, 0.02, 0.08),
+                              smoothstep(-0.6, 0.8, h));
+                } else {
+                    col = vec3(0.012, 0.014, 0.02) + vec3(0.02) * smoothstep(-0.2, 0.8, h);
+                }
+                // Stars (dusk faint, deep space bright, minimal none).
+                float starAmt = uStyle < 0.5 ? 0.35 : (uStyle < 1.5 ? 1.0 : 0.0);
+                if (starAmt > 0.0 && h > -0.05) {
+                    vec3 cell = floor(dir * 90.0);
+                    float s = hash(cell);
+                    float star = smoothstep(0.997, 1.0, s) * starAmt;
+                    col += vec3(0.9, 0.95, 1.0) * star * smoothstep(-0.05, 0.25, h);
+                }
+                // Grid floor 1.6 m below eye level, fading with distance.
+                if (dir.y < -0.001) {
+                    float t = -1.6 / dir.y;
+                    vec2 g = dir.xz * t;
+                    vec2 grid = abs(fract(g) - 0.5);
+                    float line = smoothstep(0.48, 0.5, max(grid.x, grid.y));
+                    float fade = exp(-t * 0.055);
+                    vec3 gridCol = uStyle < 0.5 ? vec3(0.10, 0.45, 0.55)
+                                 : uStyle < 1.5 ? vec3(0.25, 0.20, 0.55)
+                                 : vec3(0.16, 0.18, 0.22);
+                    col = mix(col, gridCol, line * fade * 0.8);
+                    col += gridCol * fade * 0.06;
+                }
+                gl_FragColor = vec4(col, 1.0);
+            }
+        """
     }
 
     private class Handles(
@@ -84,6 +152,13 @@ class VrTheaterRenderer(
 
     private var panel: Handles? = null
     private var video: Handles? = null
+    private var envProgram = 0
+    private var envNdc = -1
+    private var envProj = -1
+    private var envHeadInv = -1
+    private var envStyle = -1
+    private val envQuad = direct(floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f))
+    private val headInv3 = FloatArray(9)
     private var panelTextureId = 0
     private var quickPanelTextureId = 0
     private var videoTextureId = 0
@@ -188,6 +263,14 @@ class VrTheaterRenderer(
             .onFailure { Log.e(TAG, "panel shader link failed", it) }.getOrNull()
         video = runCatching { createHandles(VIDEO_FRAGMENT_SHADER) }
             .onFailure { Log.e(TAG, "video shader link failed", it) }.getOrNull()
+        envProgram = runCatching { VrGlProgram.createProgram(ENV_VERTEX_SHADER, ENV_FRAGMENT_SHADER) }
+            .onFailure { Log.e(TAG, "environment shader link failed", it) }.getOrDefault(0)
+        if (envProgram != 0) {
+            envNdc = GLES20.glGetAttribLocation(envProgram, "aNdc")
+            envProj = GLES20.glGetUniformLocation(envProgram, "uProj")
+            envHeadInv = GLES20.glGetUniformLocation(envProgram, "uHeadInv")
+            envStyle = GLES20.glGetUniformLocation(envProgram, "uStyle")
+        }
         panelTextureId = genTexture(GLES20.GL_TEXTURE_2D)
         quickPanelTextureId = genTexture(GLES20.GL_TEXTURE_2D)
         zoomTextureId = genTexture(GLES20.GL_TEXTURE_2D)
@@ -328,6 +411,15 @@ class VrTheaterRenderer(
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        if (s.environmentEnabled && envProgram != 0) {
+            val head = if (s.headTrackingEnabled && hasHeadPose) {
+                VrHeadPose.viewRotationInto(
+                    headRotation, headQuaternion, centerQuaternion, s.headTrackingSensitivity,
+                    relativeQuaternionScratch,
+                )
+            } else identity
+            drawEnvironment(projection, head, s.environmentStyle)
+        }
         if (vertexCount != 0) {
             val head = if (s.headTrackingEnabled && hasHeadPose) {
                 VrHeadPose.viewRotationInto(
@@ -370,6 +462,23 @@ class VrTheaterRenderer(
                 quickPanelPositions, quickPanelTexCoords, quickPanelMesh.vertexCount)
         }
         GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    /** Fullscreen procedural environment behind everything else in the eye. */
+    private fun drawEnvironment(projection: FloatArray, headView: FloatArray, style: Int) {
+        // Transpose the view rotation to get view->world for ray directions.
+        headInv3[0] = headView[0]; headInv3[1] = headView[4]; headInv3[2] = headView[8]
+        headInv3[3] = headView[1]; headInv3[4] = headView[5]; headInv3[5] = headView[9]
+        headInv3[6] = headView[2]; headInv3[7] = headView[6]; headInv3[8] = headView[10]
+        GLES20.glUseProgram(envProgram)
+        GLES20.glUniform4f(envProj, projection[0], projection[5], projection[8], projection[9])
+        GLES20.glUniformMatrix3fv(envHeadInv, 1, false, headInv3, 0)
+        GLES20.glUniform1f(envStyle, style.toFloat())
+        envQuad.position(0)
+        GLES20.glEnableVertexAttribArray(envNdc)
+        GLES20.glVertexAttribPointer(envNdc, 2, GLES20.GL_FLOAT, false, 8, envQuad)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        GLES20.glDisableVertexAttribArray(envNdc)
     }
 
     private fun drawQuad(
