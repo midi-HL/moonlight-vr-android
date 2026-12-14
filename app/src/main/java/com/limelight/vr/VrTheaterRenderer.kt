@@ -36,7 +36,6 @@ class VrTheaterRenderer(
         private const val TAG = "VrTheaterRenderer"
         private const val QUICK_PANEL_DISTANCE = 1.55f
         private const val QUICK_PANEL_SCALE = 0.78f
-        private const val MAX_ZOOM_READBACK_BYTES = 32L * 1024 * 1024
         private const val VERTEX_SHADER = """
             attribute vec4 aPosition;
             attribute vec2 aTexCoord;
@@ -181,15 +180,8 @@ class VrTheaterRenderer(
     private var uploadedPanelGeneration = -1L
     private var hasVideoFrame = false
 
-    private val quickPanelMesh = VrScreenGeometry.build(
-        scale = QUICK_PANEL_SCALE,
-        distance = QUICK_PANEL_DISTANCE,
-        verticalOffset = 0f,
-        curvature = 0f,
-        aspect = VrScreenGeometry.DEFAULT_ASPECT,
-    )
-    private val quickPanelPositions = direct(quickPanelMesh.positions)
-    private val quickPanelTexCoords = direct(quickPanelMesh.texCoords)
+    private var quickPanelPositions: FloatBuffer? = null
+    private var quickPanelTexCoords: FloatBuffer? = null
 
     private var lastScale = -1f
     private var lastDistance = -1f
@@ -216,29 +208,8 @@ class VrTheaterRenderer(
     private var loggedFirstFrame = false
     private var loggedBitmapUploadError = false
 
-    // P-D3: zoom-fill post-process. Cardboard's distortion mesh leaves vertical
-    // black bands; we copy the SDK's FINAL default-framebuffer frame and blit it
-    // back centre-zoomed in onFinishFrame(), with no FOV / projection / shader /
-    // SDK changes. All GL objects are owned by the GL thread.
-    private var zoomTextureId = 0
-    private var zoomSnapshotMode = -1 // -1 = not probed, -2 = readPixels, 0..2 = copy format
-    private var zoomTexW = 0
-    private var zoomTexH = 0
-    // Framebuffer copies start at the bottom-left. Each half-screen eye is cropped around its own center.
-    private val zoomQuad = direct(floatArrayOf(-1f, -1f, 0f, 1f, -1f, 0f, -1f, 1f, 0f, 1f, 1f, 0f))
-    private val zoomUv = direct(FloatArray(8))
     private val alignmentLine = direct(floatArrayOf(-.003f, -1f, 0f, .003f, -1f, 0f, -.003f, 0f, 0f, .003f, 0f, 0f))
     private val unitUv = direct(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
-    private var zoomReadback: ByteBuffer? = null
-    private var unsupportedZoomWidth = 0
-    private var unsupportedZoomHeight = 0
-    private var zoomLoggedActive = false
-    private var zoomLoggedSkip: String? = null
-    private val ZOOM_COPY_FORMATS = arrayOf(
-        intArrayOf(GLES20.GL_RGBA, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE),
-        intArrayOf(GLES20.GL_RGB, GLES20.GL_RGB, GLES20.GL_UNSIGNED_SHORT_5_6_5),
-        intArrayOf(GLES20.GL_RGB, GLES20.GL_RGB, GLES20.GL_UNSIGNED_BYTE),
-    )
 
     override fun onSurfaceCreated(config: EGLConfig) {
         // EGL can recreate the context without calling onRendererShutdown. Keep only CPU state.
@@ -273,15 +244,6 @@ class VrTheaterRenderer(
         }
         panelTextureId = genTexture(GLES20.GL_TEXTURE_2D)
         quickPanelTextureId = genTexture(GLES20.GL_TEXTURE_2D)
-        zoomTextureId = genTexture(GLES20.GL_TEXTURE_2D)
-        zoomSnapshotMode = -1
-        zoomTexW = 0
-        zoomTexH = 0
-        unsupportedZoomWidth = 0
-        unsupportedZoomHeight = 0
-        zoomReadback = null
-        zoomLoggedActive = false
-        zoomLoggedSkip = null
         if (isVideoHost) setupVideoTexture()
     }
 
@@ -429,14 +391,6 @@ class VrTheaterRenderer(
             } else identity
             VrMatrix4.multiplyInto(viewMatrix, eyeFromHead, head)
             VrMatrix4.multiplyInto(mvpMatrix, projection, viewMatrix)
-            if (s.ipdScale != 1f) {
-                val sign = when (eye.getEyeType()) {
-                    CardboardView.Eye.LEFT -> 1f
-                    CardboardView.Eye.RIGHT -> -1f
-                    else -> 0f
-                }
-                VrMatrix4.applyIpdShiftInto(mvpMatrix, s.ipdScale, sign)
-            }
 
             val videoProgram = video
             if (hasVideoFrame && videoProgram != null && videoTextureId != 0) {
@@ -453,13 +407,9 @@ class VrTheaterRenderer(
 
         if (isQuickPanelFrameVisible() && panelProgram != null) {
             VrMatrix4.multiplyInto(mvpMatrix, projection, eyeFromHead)
-            // Final-frame zoom also runs while the controls are open. Counter-scale only
-            // the controls so the scene never changes size when opening/closing them.
-            // If framebuffer copying fails, this leaves a smaller, still visible panel.
-            VrMatrix4.compensateZoomInto(mvpMatrix, s.zoomScale)
             enableBitmapBlending()
             drawQuad(panelProgram, mvpMatrix, 1f, GLES20.GL_TEXTURE_2D, quickPanelTextureId,
-                quickPanelPositions, quickPanelTexCoords, quickPanelMesh.vertexCount)
+                quickPanelPositions, quickPanelTexCoords, 4)
         }
         GLES20.glDisable(GLES20.GL_BLEND)
     }
@@ -542,8 +492,16 @@ class VrTheaterRenderer(
         val bitmap = frame.bitmap
         val changed = bitmap.width != quickPanelTextureWidth || bitmap.height != quickPanelTextureHeight
         if (!uploadBitmap(quickPanelTextureId, bitmap, changed)) return
-        quickPanelTextureWidth = bitmap.width
-        quickPanelTextureHeight = bitmap.height
+        if (changed) {
+            quickPanelTextureWidth = bitmap.width
+            quickPanelTextureHeight = bitmap.height
+            val aspect = bitmap.width.toFloat() / bitmap.height
+            // The controls are fit inside a transparent canvas with the window aspect.
+            val scale = QUICK_PANEL_SCALE * maxOf(1f, aspect / VrScreenGeometry.DEFAULT_ASPECT)
+            val mesh = VrScreenGeometry.build(scale, QUICK_PANEL_DISTANCE, 0f, 0f, aspect)
+            quickPanelPositions = direct(mesh.positions)
+            quickPanelTexCoords = direct(mesh.texCoords)
+        }
         uploadedPanelGeneration = frame.generation
         hasQuickPanelFrame = true
     }
@@ -592,7 +550,7 @@ class VrTheaterRenderer(
             )
             videoVertexCount = videoMesh.vertexCount
             videoPositionBuffer = direct(videoMesh.positions)
-            // Transform or flip video independently of the Android UI and framebuffer copy.
+            // Transform or flip video independently of the Android UI.
             videoTexCoordBuffer = direct(videoMesh.videoTexCoords(s.verticalFlip))
         }
     }
@@ -601,133 +559,9 @@ class VrTheaterRenderer(
         ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(values); position(0) }
 
-    /**
-     * P-B6 / P-D3: called AFTER the SDK rendered both eyes into the shared FBO
-     * and composited them (with distortion) to the default framebuffer. The
-     * viewport here is the WHOLE physical screen, so anything drawn now is the
-     * final image and is not affected by per-eye GL state.
-     */
+    /** Cardboard has already distorted and composited the stereo image. Never resample it. */
     override fun onFinishFrame(viewport: Viewport) {
-        val s = frameSettings
-        if (s.zoomScale > 1.001f) {
-            drawZoomFill(viewport, s.zoomScale)
-        }
-        // P-D8: the fixed screen-space line is drawn LAST, never scaled.
-        if (s.showCenterAlignmentLine) drawAlignmentLine(viewport)
-    }
-
-    private fun noteZoomSkip(reason: String) {
-        if (zoomLoggedSkip != reason) {
-            zoomLoggedSkip = reason
-            zoomLoggedActive = false
-            Log.w(TAG, "zoom FILL skipped: $reason")
-        }
-    }
-
-    private fun drawZoomFill(viewport: Viewport, zoom: Float) {
-        val w = viewport.width
-        val h = viewport.height
-        if (w <= 0 || h <= 0 || zoomTextureId == 0) {
-            noteZoomSkip("invalid viewport $w x $h or texture not created")
-            return
-        }
-        val hProgram = panel ?: return noteZoomSkip("panel program unavailable")
-        if (w == unsupportedZoomWidth && h == unsupportedZoomHeight) return
-
-        // Snapshot the SDK's completed stereo frame. A failed copy leaves that frame untouched.
-        takeGlErrors()
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, zoomTextureId)
-        if (w != zoomTexW || h != zoomTexH) zoomSnapshotMode = -1
-        if (zoomSnapshotMode == -1) {
-            for (i in ZOOM_COPY_FORMATS.indices) {
-                if (allocateZoomImage(w, h, ZOOM_COPY_FORMATS[i]) && copyZoomImage(viewport)) {
-                    zoomSnapshotMode = i
-                    Log.i(TAG, "zoom snapshot: format[$i] accepted ${w}x$h")
-                    break
-                }
-            }
-            if (zoomSnapshotMode == -1 && w.toLong() * h * 4 <= MAX_ZOOM_READBACK_BYTES &&
-                allocateZoomImage(w, h, ZOOM_COPY_FORMATS[0]) && readZoomImage(viewport)
-            ) {
-                zoomSnapshotMode = -2
-                Log.i(TAG, "zoom snapshot: readPixels fallback ${w}x$h")
-            }
-            if (zoomSnapshotMode == -1) {
-                unsupportedZoomWidth = w
-                unsupportedZoomHeight = h
-                zoomReadback = null
-                return noteZoomSkip("all snapshot formats failed")
-            }
-            zoomTexW = w
-            zoomTexH = h
-        } else {
-            val copied = if (zoomSnapshotMode == -2) readZoomImage(viewport) else copyZoomImage(viewport)
-            if (!copied) {
-                zoomSnapshotMode = -1
-                return noteZoomSkip("copy failed on this frame")
-            }
-        }
-
-        val leftWidth = w / 2
-        val rightWidth = w - leftWidth
-        if (leftWidth <= 0 || rightWidth <= 0) return noteZoomSkip("viewport is too narrow for stereo")
-        val verticalInset = (1f - 1f / zoom) / 2f
-        val v0 = verticalInset
-        val v1 = 1f - verticalInset
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
-        GLES20.glDisable(GLES20.GL_BLEND)
-        GLES20.glDisable(GLES20.GL_CULL_FACE)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        // The composed framebuffer contains left and right eyes side by side. A single full-width
-        // crop moves both eye centers outward; crop each half around its own optical center instead.
-        var eyeStart = 0
-        for (eyeWidth in intArrayOf(leftWidth, rightWidth)) {
-            val u0 = eyeStart.toFloat() / w
-            val u1 = (eyeStart + eyeWidth).toFloat() / w
-            val eyeCenter = (u0 + u1) / 2f
-            val halfRange = (u1 - u0) / (2f * zoom)
-            val left = eyeCenter - halfRange
-            val right = eyeCenter + halfRange
-            zoomUv.put(0, left).put(1, v0).put(2, right).put(3, v0)
-            zoomUv.put(4, left).put(5, v1).put(6, right).put(7, v1)
-            GLES20.glViewport(viewport.x + eyeStart, viewport.y, eyeWidth, h)
-            drawQuad(hProgram, identity, 1f, GLES20.GL_TEXTURE_2D, zoomTextureId, zoomQuad, zoomUv, 4)
-            eyeStart += eyeWidth
-        }
-        if (takeGlErrors()) return noteZoomSkip("snapshot draw failed")
-        if (!zoomLoggedActive) {
-            zoomLoggedActive = true
-            zoomLoggedSkip = null
-            Log.i(TAG, "zoom FILL active: ${w}x${h} @ ${zoom}x")
-        }
-    }
-
-    private fun allocateZoomImage(width: Int, height: Int, format: IntArray): Boolean {
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, format[0], width, height, 0, format[1], format[2], null)
-        return !takeGlErrors()
-    }
-
-    private fun copyZoomImage(viewport: Viewport): Boolean {
-        GLES20.glCopyTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0,
-            viewport.x, viewport.y, viewport.width, viewport.height)
-        return !takeGlErrors()
-    }
-
-    private fun readZoomImage(viewport: Viewport): Boolean {
-        val byteCount = viewport.width * viewport.height * 4
-        val pixels = zoomReadback?.takeIf { it.capacity() == byteCount }
-            ?: ByteBuffer.allocateDirect(byteCount).also { zoomReadback = it }
-        pixels.position(0)
-        GLES20.glReadPixels(viewport.x, viewport.y, viewport.width, viewport.height,
-            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
-        if (takeGlErrors()) return false
-
-        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, viewport.width, viewport.height,
-            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
-        return !takeGlErrors()
+        if (frameSettings.showCenterAlignmentLine) drawAlignmentLine(viewport)
     }
 
     private fun takeGlErrors(): Boolean {
@@ -785,14 +619,8 @@ class VrTheaterRenderer(
         if (panelTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(panelTextureId), 0)
         if (quickPanelTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(quickPanelTextureId), 0)
         if (videoTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(videoTextureId), 0)
-        if (zoomTextureId != 0) GLES20.glDeleteTextures(1, intArrayOf(zoomTextureId), 0)
         if (whiteTex != 0) GLES20.glDeleteTextures(1, intArrayOf(whiteTex), 0)
-        zoomTextureId = 0
         whiteTex = 0
-        zoomSnapshotMode = -1
-        unsupportedZoomWidth = 0
-        unsupportedZoomHeight = 0
-        zoomReadback = null
         panel?.let { GLES20.glDeleteProgram(it.program) }
         video?.let { GLES20.glDeleteProgram(it.program) }
         panelTextureId = 0

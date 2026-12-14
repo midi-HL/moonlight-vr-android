@@ -233,15 +233,9 @@ object VrInputDispatcher {
             event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         val backOwnedByHost = inDialog || (activity is Game && activity.connected && (controllerKey || mouseBack))
         val capturedByVr = VrSession.onKeyEvent(event, controllerKey, backOwnedByHost,
-                captureUiMenuKeys = activity !is Game || inDialog,
-                controllerBackAsSelect = event.keyCode == KeyEvent.KEYCODE_BACK && !mouseBack &&
-                    // Some pads report SELECT as BACK with a keyboard source.
-                    // While START is held that BACK can only be the menu combo's
-                    // second button, never a navigation back.
-                    (VrSession.isStartHeld() ||
-                    (event.action == KeyEvent.ACTION_UP && VrSession.isSelectHeld()) ||
-                    (VrGamepadRouter.isGamepad(event.source) ||
-                        VrGamepadRouter.isGamepad(event.device?.sources ?: 0))))
+            captureUiMenuKeys = activity !is Game || inDialog,
+            mouseOrSystemBack = mouseBack || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0 ||
+                (event.deviceId < 0 && !controllerKey))
         if (consumeCanceledTail(event) || capturedByVr) return true
         val nativeBack = event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE
         if (!VrSession.enabled || (!controllerKey && !nativeBack) || (activity is Game && !inDialog)) return deliver(event)

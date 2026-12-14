@@ -21,6 +21,8 @@ import com.google.cardboard.sdk.CardboardView
 class VrTheaterView(context: Context, decor: View, private val isVideoHost: Boolean) : CardboardView(context) {
     companion object { private const val TAG = "VrTheaterView" }
 
+    private var requestedProfile = VrSession.settings.viewer
+    private val viewerApi = VrCardboardViewApi.install(this, requestedProfile)
     val panelView = VrPanelView(context)
     private val capture = VrWindowCapture(decor, panelView, isVideoHost)
     private val renderer = VrTheaterRenderer(capture, isVideoHost)
@@ -42,6 +44,7 @@ class VrTheaterView(context: Context, decor: View, private val isVideoHost: Bool
             override fun onViewAttachedToWindow(v: View) {
                 removeOnAttachStateChangeListener(this)
                 Log.i(TAG, "attached: onResume")
+                syncViewerProfile()
                 onResume()
                 trackerReadiness.resume()
                 resumed = true
@@ -79,9 +82,22 @@ class VrTheaterView(context: Context, decor: View, private val isVideoHost: Bool
         capture.pause()
     }
 
+    private fun syncViewerProfile() {
+        val current = VrSession.settings.viewer
+        if (requestedProfile == current) return
+        requestedProfile = current
+        // loadDeviceParams also sets the SDK dirty flag. Its next frame rebuilds
+        // the stereo FBO, eye offsets and meshes before either eye is drawn.
+        queueEvent {
+            viewerApi.profile = current
+            loadDeviceParams()
+        }
+    }
+
     fun resumePresentation() {
         if (released) return
         presentationActive = true
+        syncViewerProfile()
         if (resumed) capture.resume()
     }
 

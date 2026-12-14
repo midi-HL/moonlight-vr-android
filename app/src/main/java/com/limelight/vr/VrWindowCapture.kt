@@ -26,6 +26,7 @@ class VrWindowCapture(
     private var stopped = false
     private var paused = false
     private var lastPanelSettings: VrSettings? = null
+    private var lastPanelHeight = 0
     private var lastPanelIndex = -1
     private var lastPanelEditing = false
     private var lastPanelGeneration = -1L
@@ -136,14 +137,19 @@ class VrWindowCapture(
         val settings = VrSession.settings
         val index = VrSession.selectedIndex
         val editing = VrSession.editing
-        if (settings == lastPanelSettings && index == lastPanelIndex && editing == lastPanelEditing &&
-            state.generation == lastPanelGeneration) return
-        val bitmap = panelFrames.obtain(PANEL_WIDTH, PANEL_HEIGHT)
+        val aspect = if (source.width > source.height && source.height > 0) {
+            source.width.toFloat() / source.height
+        } else VrScreenGeometry.DEFAULT_ASPECT
+        val height = (PANEL_WIDTH / aspect).roundToInt().coerceAtLeast(1)
+        if (height == lastPanelHeight && settings == lastPanelSettings && index == lastPanelIndex &&
+            editing == lastPanelEditing && state.generation == lastPanelGeneration) return
+        val bitmap = panelFrames.obtain(PANEL_WIDTH, height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-        panel.layoutFor(PANEL_WIDTH, PANEL_HEIGHT)
+        panel.layoutFor(PANEL_WIDTH, height)
         panel.drawInto(canvas, settings, index, editing)
         panelFrames.publish(bitmap, state.generation)
+        lastPanelHeight = height
         lastPanelSettings = settings
         lastPanelIndex = index
         lastPanelEditing = editing
@@ -208,6 +214,5 @@ class VrWindowCapture(
         const val FRAME_MS = 66L
         const val MAX_SCENE_EDGE = 1920
         const val PANEL_WIDTH = 1024
-        const val PANEL_HEIGHT = 576
     }
 }

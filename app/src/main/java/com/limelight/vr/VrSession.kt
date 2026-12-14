@@ -127,6 +127,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         val wasEnabled = enabled
         settings = clean
         enabled = clean.enabled
+        if (wasEnabled != enabled) (activeActivity as? com.limelight.Game)?.syncFloatBallVisibility()
         router.vrEnabled = enabled
         router.deadZone = clean.gamepadDeadZone
         router.repeatMs = clean.menuRepeatMs
@@ -155,6 +156,10 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             return
         }
         updateSettings(context, settings.copy(enabled = value))
+    }
+
+    fun resetViewer(context: Context) {
+        updateSettings(context, settings.copy(viewer = VrViewerProfile.V2))
     }
 
     fun toggle(context: Context) = setEnabled(context, !enabled)
@@ -230,35 +235,27 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         refreshHosts()
     }
 
-    private val backOwnership = VrBackKeyOwnership()
-
     /** Returns true when the event was consumed by the VR layer. */
     fun onKeyEvent(
         event: KeyEvent,
         isControllerKey: Boolean,
         backOwnedByHost: Boolean,
         captureUiMenuKeys: Boolean = false,
-        controllerBackAsSelect: Boolean = false,
+        mouseOrSystemBack: Boolean = false,
     ): Boolean {
-        // A mouse/controller press already sent to Game must retain its matching release
-        // even if a different device opens the VR panel while that press is held.
-        if (event.keyCode == VrKeys.BACK && !controllerBackAsSelect) {
-            return when (backOwnership.onKey(event.action, event.deviceId, event.downTime,
-                    event.repeatCount > 0, event.isCanceled, enabled,
-                    backOwnedByHost || !panelOpen, panelOpen)) {
-                VrBackKeyOwnership.Result.PassThrough -> false
-                VrBackKeyOwnership.Result.Consumed -> true
-                VrBackKeyOwnership.Result.InvokeBack -> { onBackInvoked(); true }
-            }
+        val command = if (event.keyCode == VrKeys.BACK) {
+            router.onBackKey(event.action, event.deviceId, event.downTime, event.repeatCount > 0,
+                event.isCanceled, mouseOrSystemBack, backOwnedByHost, captureUiMenuKeys)
+        } else {
+            router.onKey(event.keyCode, event.action, isControllerKey, event.deviceId,
+                event.repeatCount > 0, captureUiMenuKeys, downTime = event.downTime)
         }
-        val keyCode = if (controllerBackAsSelect) VrKeys.BUTTON_SELECT else event.keyCode
-        return handle(router.onKey(keyCode, event.action, isControllerKey,
-            event.deviceId, event.repeatCount > 0, captureUiMenuKeys, downTime = event.downTime))
+        return handle(command)
     }
 
     fun onBackInvoked(): Boolean {
         if (!enabled || !panelOpen) return false
-        if (editing) setEditing(false) else setPanelOpen(false)
+        setPanelOpen(false)
         return true
     }
 
@@ -494,6 +491,10 @@ object VrSession : Application.ActivityLifecycleCallbacks {
                 setPanelOpen(!panelOpen)
                 true
             }
+            VrGamepadRouter.Command.InvokeBack -> {
+                onBackInvoked()
+                true
+            }
             VrGamepadRouter.Command.ClosePanel -> {
                 if (editing) setEditing(false) else setPanelOpen(false)
                 true
@@ -525,6 +526,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         val row = VrQuickPanel.rows[selectedIndex]
         when (row.kind) {
             VrQuickPanel.Kind.ACTION -> when (row.key) {
+                VrSettingsStore.RESET_VIEWER -> app?.let(::resetViewer)
                 "vr_recenter_now" -> onRecenter?.invoke()
                 "vr_exit" -> app?.let { setEnabled(it, false) }
             }
@@ -653,8 +655,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     private fun cancelPendingInput() {
         onWindowInputCanceled()
+        cancelHold()
         router.reset()
-        backOwnership.clear()
     }
 
     /** Focus may move to a native dialog without ending a host-owned BACK press. */
@@ -667,10 +669,6 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         router.cancelWindowInputPreservingMenu()
         tapCancelled = true
     }
-
-    internal fun isStartHeld(): Boolean = router.isStartHeld()
-
-    internal fun isSelectHeld(): Boolean = router.isSelectHeld()
 
     internal fun isInputOwnerResumed(activity: Activity): Boolean = activeActivity === activity
 

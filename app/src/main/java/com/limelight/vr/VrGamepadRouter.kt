@@ -19,6 +19,7 @@ class VrGamepadRouter {
 
     private data class Button(val deviceId: Int, val keyCode: Int)
 
+    private val backOwnership = VrBackKeyOwnership()
     private val pressed = HashSet<Button>()
     private val forwardedReleases = HashSet<Button>()
     private val pressTimes = HashMap<Button, Long>()
@@ -43,6 +44,7 @@ class VrGamepadRouter {
         object CancelMenuHold : Command()
         object TogglePanel : Command()
         object ClosePanel : Command()
+        object InvokeBack : Command()
         object Confirm : Command()
         object Recentre : Command()
         object ExitVr : Command()
@@ -51,6 +53,7 @@ class VrGamepadRouter {
     }
 
     fun reset() {
+        backOwnership.clear()
         pressed.clear()
         forwardedReleases.clear()
         pressTimes.clear()
@@ -84,6 +87,30 @@ class VrGamepadRouter {
         if (menuHoldFired || !vrEnabled || panelOpen || !menuHoldActive(device)) return null
         menuHoldFired = true
         return Command.TogglePanel
+    }
+
+    /** Keyboard-source pads can report SELECT as BACK. Only a START on that device qualifies. */
+    internal fun onBackKey(
+        action: Int,
+        deviceId: Int,
+        downTime: Long,
+        isRepeat: Boolean,
+        isCanceled: Boolean,
+        mouseOrSystemBack: Boolean,
+        backOwnedByHost: Boolean,
+        captureUiMenuKeys: Boolean,
+    ): Command {
+        val owner = backOwnership.onKey(action, deviceId, downTime, isRepeat, isCanceled,
+            vrEnabled, backOwnedByHost || !panelOpen, panelOpen,
+            isPressed(deviceId, VrKeys.BUTTON_START), mouseOrSystemBack)
+        return when (owner) {
+            VrBackKeyOwnership.Result.PassThrough -> Command.PassThrough
+            VrBackKeyOwnership.Result.Consumed -> Command.Consumed
+            VrBackKeyOwnership.Result.InvokeBack -> Command.InvokeBack
+            // Both edges must be controller input even if the reported source changes.
+            VrBackKeyOwnership.Result.Select -> onKey(VrKeys.BUTTON_SELECT, action, true,
+                deviceId, isRepeat, captureUiMenuKeys, downTime)
+        }
     }
 
     fun onKey(
@@ -293,7 +320,7 @@ class VrGamepadRouter {
         (isPressed(deviceId, VrKeys.BUTTON_START) && isPressed(deviceId, VrKeys.BUTTON_SELECT)) ||
             isPressed(deviceId, VrKeys.BUTTON_MODE)
 
-    /** True while any START is physically held; used to recognise BACK-as-SELECT. */
+    /** Physical state across all controllers, independent of menu ownership. */
     fun isStartHeld(): Boolean = pressed.any { it.keyCode == VrKeys.BUTTON_START }
 
     fun isSelectHeld(): Boolean = pressed.any { it.keyCode == VrKeys.BUTTON_SELECT }

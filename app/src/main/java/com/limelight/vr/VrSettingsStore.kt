@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  * read/write exactly the same values with no mirroring.
  *
  * Storage contract: floating-point settings are persisted as integer milli-units
- * because androidx.preference.SeekBarPreference only writes Int. Boolean settings
+ * because SeekBarPreference only writes Int. Boolean settings
  * are plain Boolean. [load] and [save] are the ONLY access points; no other class
  * may touch these keys directly.
  */
@@ -25,18 +25,54 @@ object VrSettingsStore {
     const val K_HEAD_SENS = "vr_head_sensitivity"
     const val K_DEAD_ZONE = "vr_gamepad_dead_zone"
     const val K_REPEAT = "vr_menu_repeat_ms"
-    const val K_IPD = "vr_ipd_scale"
+    const val K_IPD = "vr_ipd_mm"
+    const val K_SCREEN_TO_LENS = "vr_screen_to_lens_mm"
+    const val K_TRAY = "vr_tray_to_lens_mm"
+    const val K_CENTERED = "vr_vertical_centered"
+    const val K_DISTORTION_K1 = "vr_distortion_k1"
+    const val K_DISTORTION_K2 = "vr_distortion_k2"
+    const val RESET_VIEWER = "vr_reset_viewer"
     const val K_RECENTER = "vr_recenter_on_enter"
-    const val K_ZOOM = "vr_zoom_scale"
     const val K_V_FLIP = "vr_vertical_flip"
     const val K_ALIGN_LINE = "vr_center_alignment_line"
     const val K_ENVIRONMENT = "vr_environment"
     const val K_ENVIRONMENT_STYLE = "vr_environment_style"
 
     private const val M = 1000
+    private const val VIEWER_VERSION = "vr_viewer_version"
+    private const val LEGACY_IPD = "vr_ipd_scale"
+    private const val LEGACY_ZOOM = "vr_zoom_scale"
+
+    internal fun viewerMigration(read: (String) -> Int?): Map<String, Int> {
+        if ((read(VIEWER_VERSION) ?: 0) >= 1) return emptyMap()
+        val changes = mutableMapOf(LEGACY_ZOOM to M, VIEWER_VERSION to 1)
+        if (read(K_IPD) == null) {
+            val scaleMilli = read(LEGACY_IPD) ?: M
+            changes[K_IPD] = (scaleMilli * VrViewerProfile.V2.ipdMm).roundToInt().coerceIn(
+                (VrViewerProfile.MIN_IPD * M).roundToInt(), (VrViewerProfile.MAX_IPD * M).roundToInt())
+        }
+        fun clamp(key: String, min: Float, max: Float) {
+            val value = read(key) ?: return
+            changes[key] = value.coerceIn((min * M).roundToInt(), (max * M).roundToInt())
+        }
+        clamp(K_SCALE, VrSettings.MIN_SCALE, VrSettings.MAX_SCALE)
+        clamp(K_DISTANCE, VrSettings.MIN_DISTANCE, VrSettings.MAX_DISTANCE)
+        return changes
+    }
+
+    // Write the marker and all migrated values in one edit, before either UI reads the store.
+    @Synchronized
+    private fun migrate(p: SharedPreferences) {
+        val changes = viewerMigration { key -> if (p.contains(key)) p.getInt(key, 0) else null }
+        if (changes.isEmpty()) return
+        val editor = p.edit()
+        for ((key, value) in changes) editor.putInt(key, value)
+        editor.apply()
+    }
 
     fun load(context: Context): VrSettings {
         val p = prefs(context)
+        val v2 = VrViewerProfile.V2
         return VrSettings(
             enabled = p.getBoolean(K_ENABLED, VrSettings.DEFAULT.enabled),
             screenScale = milli(p, K_SCALE, VrSettings.DEFAULT.screenScale),
@@ -47,9 +83,15 @@ object VrSettingsStore {
             headTrackingSensitivity = milli(p, K_HEAD_SENS, VrSettings.DEFAULT.headTrackingSensitivity),
             gamepadDeadZone = milli(p, K_DEAD_ZONE, VrSettings.DEFAULT.gamepadDeadZone),
             menuRepeatMs = p.getInt(K_REPEAT, VrSettings.DEFAULT.menuRepeatMs.toInt()).toLong(),
-            ipdScale = milli(p, K_IPD, VrSettings.DEFAULT.ipdScale),
+            viewer = VrViewerProfile(
+                ipdMm = milli(p, K_IPD, v2.ipdMm),
+                screenToLensMm = milli(p, K_SCREEN_TO_LENS, v2.screenToLensMm),
+                trayToLensMm = milli(p, K_TRAY, v2.trayToLensMm),
+                centered = p.getBoolean(K_CENTERED, v2.centered),
+                k1 = milli(p, K_DISTORTION_K1, v2.k1),
+                k2 = milli(p, K_DISTORTION_K2, v2.k2),
+            ),
             recenterOnEnter = p.getBoolean(K_RECENTER, VrSettings.DEFAULT.recenterOnEnter),
-            zoomScale = milli(p, K_ZOOM, VrSettings.DEFAULT.zoomScale),
             verticalFlip = p.getBoolean(K_V_FLIP, VrSettings.DEFAULT.verticalFlip),
             showCenterAlignmentLine = p.getBoolean(K_ALIGN_LINE, VrSettings.DEFAULT.showCenterAlignmentLine),
             environmentEnabled = p.getBoolean(K_ENVIRONMENT, VrSettings.DEFAULT.environmentEnabled),
@@ -69,9 +111,13 @@ object VrSettingsStore {
             .putInt(K_HEAD_SENS, (s.headTrackingSensitivity * M).roundToInt())
             .putInt(K_DEAD_ZONE, (s.gamepadDeadZone * M).roundToInt())
             .putInt(K_REPEAT, s.menuRepeatMs.toInt())
-            .putInt(K_IPD, (s.ipdScale * M).roundToInt())
+            .putInt(K_IPD, (s.viewer.ipdMm * M).roundToInt())
+            .putInt(K_SCREEN_TO_LENS, (s.viewer.screenToLensMm * M).roundToInt())
+            .putInt(K_TRAY, (s.viewer.trayToLensMm * M).roundToInt())
+            .putBoolean(K_CENTERED, s.viewer.centered)
+            .putInt(K_DISTORTION_K1, (s.viewer.k1 * M).roundToInt())
+            .putInt(K_DISTORTION_K2, (s.viewer.k2 * M).roundToInt())
             .putBoolean(K_RECENTER, s.recenterOnEnter)
-            .putInt(K_ZOOM, (s.zoomScale * M).roundToInt())
             .putBoolean(K_V_FLIP, s.verticalFlip)
             .putBoolean(K_ALIGN_LINE, s.showCenterAlignmentLine)
             .putBoolean(K_ENVIRONMENT, s.environmentEnabled)
@@ -85,18 +131,24 @@ object VrSettingsStore {
         VrSession.reloadFromStore(context)
     }
 
+    fun isViewerRange(key: String?): Boolean = when (key) {
+        K_IPD, K_SCREEN_TO_LENS, K_TRAY, K_DISTORTION_K1, K_DISTORTION_K2 -> true
+        else -> false
+    }
+
     fun isVrKey(key: String?): Boolean = when (key) {
         K_ENABLED, K_SCALE, K_DISTANCE, K_BRIGHTNESS, K_CURVATURE,
         K_HEAD, K_HEAD_SENS, K_DEAD_ZONE, K_REPEAT, K_IPD, K_RECENTER,
-        K_ZOOM, K_V_FLIP, K_ALIGN_LINE, K_ENVIRONMENT, K_ENVIRONMENT_STYLE -> true
+        K_SCREEN_TO_LENS, K_TRAY, K_CENTERED, K_DISTORTION_K1, K_DISTORTION_K2,
+        K_V_FLIP, K_ALIGN_LINE, K_ENVIRONMENT, K_ENVIRONMENT_STYLE -> true
         else -> false
     }
 
     private fun prefs(context: Context): SharedPreferences =
-        PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+        PreferenceManager.getDefaultSharedPreferences(context.applicationContext).also(::migrate)
 
     private fun milli(p: SharedPreferences, key: String, fallback: Float): Float =
-        p.getInt(key, (fallback * M).toInt()).toFloat() / M
+        p.getInt(key, (fallback * M).roundToInt()).toFloat() / M
 }
 
 /** Keys referenced by res/xml/preferences.xml; kept in one place for both UIs. */
@@ -112,7 +164,11 @@ object VrPreferenceKeys {
     const val REPEAT = VrSettingsStore.K_REPEAT
     const val IPD = VrSettingsStore.K_IPD
     const val RECENTER = VrSettingsStore.K_RECENTER
-    const val ZOOM = VrSettingsStore.K_ZOOM
+    const val SCREEN_TO_LENS = VrSettingsStore.K_SCREEN_TO_LENS
+    const val TRAY = VrSettingsStore.K_TRAY
+    const val CENTERED = VrSettingsStore.K_CENTERED
+    const val K1 = VrSettingsStore.K_DISTORTION_K1
+    const val K2 = VrSettingsStore.K_DISTORTION_K2
     const val VERTICAL_FLIP = VrSettingsStore.K_V_FLIP
     const val ALIGN_LINE = VrSettingsStore.K_ALIGN_LINE
     const val ENVIRONMENT = VrSettingsStore.K_ENVIRONMENT

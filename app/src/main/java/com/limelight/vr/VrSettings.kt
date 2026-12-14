@@ -15,19 +15,20 @@ data class VrSettings(
     val headTrackingSensitivity: Float = DEFAULT.headTrackingSensitivity,
     val gamepadDeadZone: Float = DEFAULT.gamepadDeadZone,
     val menuRepeatMs: Long = DEFAULT.menuRepeatMs,
-    val ipdScale: Float = DEFAULT.ipdScale,
+    val viewer: VrViewerProfile = VrViewerProfile.V2,
     val recenterOnEnter: Boolean = DEFAULT.recenterOnEnter,
-    /** P-D5: centre zoom applied to the SDK's final stereo frame in onFinishFrame(). */
-    val zoomScale: Float = DEFAULT.zoomScale,
     /** P-C1: MediaCodec->OES is natively V-inverted; default ON = upright stream. */
     val verticalFlip: Boolean = DEFAULT.verticalFlip,
-    /** P-D7: fixed screen-space centre alignment line, drawn after zoom. */
+    /** P-D7: fixed screen-space centre alignment line. */
     val showCenterAlignmentLine: Boolean = DEFAULT.showCenterAlignmentLine,
     /** SteamVR-style environment drawn behind the panel on every screen. */
     val environmentEnabled: Boolean = DEFAULT.environmentEnabled,
     /** 0 = dusk horizon + grid floor, 1 = deep space, 2 = minimal dark grid. */
     val environmentStyle: Int = DEFAULT.environmentStyle,
 ) {
+    /** Compatibility value only. Magnification is entirely in the scene geometry. */
+    val zoomScale: Float get() = 1f
+
     fun sanitized(): VrSettings = copy(
         screenScale = screenScale.coerceIn(MIN_SCALE, MAX_SCALE),
         screenDistanceMeters = screenDistanceMeters.coerceIn(MIN_DISTANCE, MAX_DISTANCE),
@@ -36,8 +37,7 @@ data class VrSettings(
         headTrackingSensitivity = headTrackingSensitivity.coerceIn(0.25f, 2f),
         gamepadDeadZone = gamepadDeadZone.coerceIn(0.05f, 0.5f),
         menuRepeatMs = menuRepeatMs.coerceIn(60L, 400L),
-        ipdScale = ipdScale.coerceIn(0.5f, 1.6f),
-        zoomScale = zoomScale.coerceIn(MIN_ZOOM, MAX_ZOOM),
+        viewer = viewer.sanitized(),
         environmentStyle = environmentStyle.coerceIn(0, 2),
     )
 
@@ -52,24 +52,19 @@ data class VrSettings(
             headTrackingSensitivity = 1f,
             gamepadDeadZone = 0.18f,
             menuRepeatMs = 140L,
-            ipdScale = 1f,
+            viewer = VrViewerProfile.V2,
             recenterOnEnter = true,
-            // OpenNOW-VR §17.4: 1.18 was too small, 1.35 fills the vertical
-            // black bands on a typical Cardboard QR profile. 1.00 = no-op.
-            zoomScale = 1.35f,
             verticalFlip = true,
             showCenterAlignmentLine = false,
             environmentEnabled = true,
             environmentStyle = 0,
         )
-        const val MIN_SCALE = 0.5f
-        const val MAX_SCALE = 2.2f
-        const val MIN_DISTANCE = 0.8f
-        const val MAX_DISTANCE = 5f
+        // At 2.2 m the size slider alone spans about 51°–85°.
+        const val MIN_SCALE = 0.75f
+        const val MAX_SCALE = 1.45f
+        const val MIN_DISTANCE = 1.6f
+        const val MAX_DISTANCE = 3f
         const val MIN_BRIGHTNESS = 0.3f
         const val MAX_BRIGHTNESS = 1f
-        const val MIN_ZOOM = 1.00f
-        const val MAX_ZOOM = 2.50f
-        const val ZOOM_STEP = 0.05f
     }
 }

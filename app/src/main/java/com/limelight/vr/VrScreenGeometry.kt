@@ -1,5 +1,6 @@
 package com.limelight.vr
 
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -15,8 +16,9 @@ import kotlin.math.sin
  * The camera sits at the origin looking down -Z, so every z is negative.
  */
 object VrScreenGeometry {
-    /** Half-height of the screen at screenScale = 1.0, in metres. */
-    const val BASE_HALF_HEIGHT = 0.62f
+    // Flat angular width = 2 atan(halfWidth / distance). 1.40 m at 2.20 m gives 64.94°.
+    // Keep that width on long phones and tablets, deriving height from the captured aspect.
+    private const val BASE_HALF_WIDTH = 1.40f
     const val DEFAULT_ASPECT = 16f / 9f
     const val DEFAULT_SEGMENTS = 24
 
@@ -37,10 +39,12 @@ object VrScreenGeometry {
         }
     }
 
-    fun halfHeight(scale: Float): Float = BASE_HALF_HEIGHT * scale.coerceAtLeast(0.01f)
+    fun halfWidth(scale: Float): Float = BASE_HALF_WIDTH * scale.coerceAtLeast(0.01f)
 
-    fun halfWidth(scale: Float, aspect: Float): Float =
-        halfHeight(scale) * (if (aspect > 0f) aspect else DEFAULT_ASPECT)
+    fun angularWidthDegrees(scale: Float, distance: Float): Float =
+        Math.toDegrees(2.0 * atan(halfWidth(scale).toDouble() / distance.coerceAtLeast(0.1f))).toFloat()
+
+    private fun validAspect(aspect: Float) = aspect.isFinite() && aspect > 0f
 
     /** Fit a video of a different aspect inside the scene, including along its curvature. */
     fun buildFittedVideo(
@@ -50,10 +54,10 @@ object VrScreenGeometry {
         sceneAspect: Float,
         videoAspect: Float,
     ): Mesh {
-        val aspect = videoAspect.takeIf { it.isFinite() && it > 0f } ?: sceneAspect
-        val widthFraction = minOf(1f, aspect / sceneAspect)
-        val heightFraction = minOf(1f, sceneAspect / aspect)
-        return build(scale * heightFraction, distance, 0f, curvature * widthFraction, aspect)
+        val scene = sceneAspect.takeIf(::validAspect) ?: DEFAULT_ASPECT
+        val aspect = videoAspect.takeIf(::validAspect) ?: scene
+        val widthFraction = minOf(1f, aspect / scene)
+        return build(scale * widthFraction, distance, 0f, curvature * widthFraction, aspect)
     }
 
     /**
@@ -72,9 +76,9 @@ object VrScreenGeometry {
         aspect: Float,
         segments: Int = DEFAULT_SEGMENTS,
     ): Mesh {
-        val safeAspect = if (aspect > 0f) aspect else DEFAULT_ASPECT
-        val h = halfHeight(scale)
-        val w = halfWidth(scale, safeAspect)
+        val safeAspect = aspect.takeIf(::validAspect) ?: DEFAULT_ASPECT
+        val w = halfWidth(scale)
+        val h = w / safeAspect
         val bend = curvature.coerceIn(0f, 1f) * MAX_BEND_RADIANS
         val curved = bend > 1e-5f
         val count = if (curved) segments.coerceAtLeast(2) else 1

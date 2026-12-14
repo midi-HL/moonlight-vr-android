@@ -42,7 +42,9 @@ class VrPanelView(context: Context) : View(context) {
 
     fun drawInto(canvas: Canvas, settings: VrSettings, selectedIndex: Int, editing: Boolean) {
         val save = canvas.save()
-        canvas.scale(widthPx / 1024f, heightPx / 576f)
+        val scale = minOf(widthPx / 1024f, heightPx / 576f)
+        canvas.translate((widthPx - 1024f * scale) / 2f, (heightPx - 576f * scale) / 2f)
+        canvas.scale(scale, scale)
         drawPanelBackground(canvas)
         round(canvas, 170f, 44f, 226f, 100f, 16f, focusFill)
         drawHeadsetMark(canvas, 198f, 72f)
@@ -83,7 +85,9 @@ class VrPanelView(context: Context) : View(context) {
                 }
                 VrQuickPanel.Kind.TOGGLE -> {
                     val on = current >= 0.5f
-                    val state = context.getString(if (on) R.string.vr_panel_on else R.string.vr_panel_off)
+                    val state = if (row.key == VrSettingsStore.K_CENTERED) {
+                        context.getString(if (on) R.string.vr_alignment_center else R.string.vr_alignment_bottom)
+                    } else context.getString(if (on) R.string.vr_panel_on else R.string.vr_panel_off)
                     right(canvas, state, 761f, y + 32f, 19f, secondary)
                     round(canvas, 773f, y + 12f, 832f, y + 38f, 13f, if (on) accent else track)
                     shape.color = if (on) surfaceMid else secondary
@@ -110,7 +114,7 @@ class VrPanelView(context: Context) : View(context) {
     }
 
     private fun sectionLabel(key: String): Int = when (key) {
-        VrSettingsStore.K_HEAD, VrSettingsStore.K_HEAD_SENS, VrSettingsStore.K_IPD, VrSettingsStore.K_RECENTER ->
+        VrSettingsStore.K_HEAD, VrSettingsStore.K_HEAD_SENS, VrSettingsStore.K_RECENTER ->
             R.string.vr_panel_tracking
         VrSettingsStore.K_DEAD_ZONE, VrSettingsStore.K_REPEAT -> R.string.vr_panel_controller
         "vr_recenter_now", "vr_exit", VrSettingsStore.K_ENABLED -> R.string.vr_panel_session
@@ -129,7 +133,12 @@ class VrPanelView(context: Context) : View(context) {
         VrSettingsStore.K_DEAD_ZONE -> R.string.title_vr_dead_zone
         VrSettingsStore.K_REPEAT -> R.string.title_vr_repeat
         VrSettingsStore.K_RECENTER -> R.string.title_vr_recenter_on_enter
-        VrSettingsStore.K_ZOOM -> R.string.vr_panel_zoom
+        VrSettingsStore.K_SCREEN_TO_LENS -> R.string.title_vr_screen_to_lens
+        VrSettingsStore.K_TRAY -> R.string.title_vr_tray
+        VrSettingsStore.K_CENTERED -> R.string.title_vr_centered
+        VrSettingsStore.K_DISTORTION_K1 -> R.string.title_vr_distortion_k1
+        VrSettingsStore.K_DISTORTION_K2 -> R.string.title_vr_distortion_k2
+        VrSettingsStore.RESET_VIEWER -> R.string.title_vr_reset_viewer
         VrSettingsStore.K_V_FLIP -> R.string.title_vr_vertical_flip
         VrSettingsStore.K_ALIGN_LINE -> R.string.title_vr_align_line
         "vr_recenter_now" -> R.string.vr_panel_recenter
@@ -218,7 +227,7 @@ class VrPanelView(context: Context) : View(context) {
                     canvas.drawLine(x1, y1, x2, y2, iconPaint)
                 }
             }
-            VrSettingsStore.K_CURVATURE -> {
+            VrSettingsStore.K_CURVATURE, VrSettingsStore.K_DISTORTION_K1, VrSettingsStore.K_DISTORTION_K2 -> {
                 val path = Path().apply { moveTo(l, b - 1f); cubicTo(cx - 5f, cy - 4f, cx + 3f, cy - 4f, r, t + 1f) }
                 canvas.drawPath(path, iconPaint)
                 canvas.drawLine(l, cy, r, cy, iconPaint)
@@ -251,7 +260,7 @@ class VrPanelView(context: Context) : View(context) {
                 canvas.drawLine(cx - 6f, cy + 6f, cx - 9f, cy + 6f, iconPaint)
                 canvas.drawLine(cx - 9f, cy + 6f, cx - 8f, cy + 3f, iconPaint)
             }
-            VrSettingsStore.K_RECENTER, "vr_recenter_now" -> {
+            VrSettingsStore.K_RECENTER, VrSettingsStore.RESET_VIEWER, "vr_recenter_now" -> {
                 canvas.drawCircle(cx, cy, 7.5f, iconPaint)
                 canvas.drawCircle(cx, cy, 2f, iconPaint)
                 canvas.drawLine(cx - 10f, cy, cx - 7.5f, cy, iconPaint)
@@ -259,13 +268,13 @@ class VrPanelView(context: Context) : View(context) {
                 canvas.drawLine(cx, cy - 10f, cx, cy - 7.5f, iconPaint)
                 canvas.drawLine(cx, cy + 7.5f, cx, cy + 10f, iconPaint)
             }
-            VrSettingsStore.K_ZOOM -> {
+            VrSettingsStore.K_SCREEN_TO_LENS -> {
                 canvas.drawCircle(cx - 2f, cy - 2f, 5f, iconPaint)
                 canvas.drawLine(cx + 2f, cy + 2f, cx + 8f, cy + 8f, iconPaint)
                 canvas.drawLine(cx - 2f, cy - 5f, cx - 2f, cy + 1f, iconPaint)
                 canvas.drawLine(cx - 5f, cy - 2f, cx + 1f, cy - 2f, iconPaint)
             }
-            VrSettingsStore.K_V_FLIP -> {
+            VrSettingsStore.K_V_FLIP, VrSettingsStore.K_TRAY, VrSettingsStore.K_CENTERED -> {
                 canvas.drawLine(cx, t, cx, b, iconPaint)
                 canvas.drawLine(cx, t, cx - 3f, t + 3f, iconPaint)
                 canvas.drawLine(cx, t, cx + 3f, t + 3f, iconPaint)
