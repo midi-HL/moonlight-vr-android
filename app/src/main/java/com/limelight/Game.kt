@@ -1504,18 +1504,24 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         bindExternalDisplay()
     }
 
+    /** A VR toggle can happen during a live stream without an Activity resume. */
+    internal fun syncFloatBallVisibility() {
+        if (!::floatBallHandler.isInitialized) return
+        if (!floatBallHandler.available) {
+            floatBallHandler.suppress()
+        } else if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isInPictureInPictureMode) &&
+            !pipInteractiveOverlayState.isActive() && pendingPipExitSnapshot == null &&
+            floatBallHandler.isRequestedVisible() && !isFinishing && !isDestroyed
+        ) {
+            floatBallHandler.show()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         usbForeground = true
         withUsbForwarding { it.startForeground() }
-        if (::floatBallHandler.isInitialized &&
-            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isInPictureInPictureMode) &&
-            !pipInteractiveOverlayState.isActive() &&
-            pendingPipExitSnapshot == null &&
-            floatBallHandler.isRequestedVisible()
-        ) {
-            floatBallHandler.show()
-        }
+        syncFloatBallVisibility()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // Reconcile OEM callback gaps after rapid PiP transitions.
             applyPictureInPictureUiState(isInPictureInPictureMode, activityResumed = true)
@@ -1651,7 +1657,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         val snapshot = pipInteractiveOverlayState.exitIfResumed(activityResumed) ?: return
         // onResume may arrive while the platform still reports PiP. In that
         // order, the later PiP exit callback must restore the floating window.
-        if (prefConfig.enableFloatBall && ::floatBallHandler.isInitialized &&
+        if (::floatBallHandler.isInitialized && floatBallHandler.available &&
             activityResumed
         ) {
             schedulePipOverlayRestore(snapshot)
@@ -1704,7 +1710,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
                 }
 
                 pendingPipExitSnapshot = null
-                if (snapshot.floatBallVisible) {
+                if (!floatBallHandler.available) {
+                    floatBallHandler.suppress()
+                } else if (snapshot.floatBallVisible) {
                     floatBallHandler.show()
                 } else {
                     floatBallHandler.hide()
