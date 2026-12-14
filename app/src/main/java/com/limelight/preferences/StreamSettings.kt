@@ -3242,6 +3242,11 @@ class StreamSettings : ThemedAppCompatActivity() {
                     setSummary(R.string.vr_unavailable)
                 }
             }
+            findPreference<Preference>(com.limelight.vr.VrSettingsStore.RESET_VIEWER)
+                ?.setOnPreferenceClickListener {
+                    com.limelight.vr.VrSession.resetViewer(requireContext())
+                    true
+                }
             replaceSearchableCategories(screen)
 
             setupFramegenPreferences()
@@ -4167,6 +4172,8 @@ class StreamSettings : ThemedAppCompatActivity() {
                     is CheckBoxPreference -> when (preference.key) {
                         com.limelight.vr.VrSettingsStore.K_ENABLED -> settings.enabled
                         com.limelight.vr.VrSettingsStore.K_HEAD -> settings.headTrackingEnabled
+                        com.limelight.vr.VrSettingsStore.K_CENTERED -> settings.viewer.centered
+                        com.limelight.vr.VrSettingsStore.K_ENVIRONMENT -> settings.environmentEnabled
                         com.limelight.vr.VrSettingsStore.K_RECENTER -> settings.recenterOnEnter
                         com.limelight.vr.VrSettingsStore.K_V_FLIP -> settings.verticalFlip
                         com.limelight.vr.VrSettingsStore.K_ALIGN_LINE -> settings.showCenterAlignmentLine
