@@ -3,6 +3,9 @@ package com.limelight
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.ui.FloatBallManager
 import com.limelight.ui.FloatBallPreferences
+import com.limelight.vr.VrSession
+
+internal fun canDisplayFloatBall(enabled: Boolean, vrEnabled: Boolean): Boolean = enabled && !vrEnabled
 
 /**
  * 悬浮球初始化和手势动作分发。
@@ -14,14 +17,21 @@ class FloatBallHandler(private val game: Game, private val prefConfig: Preferenc
         private set
     private val actionExecutor = StreamActionExecutor(game, { game.conn })
     private var requestedVisible = false
+    private var released = false
+    val available: Boolean
+        get() = !released && canDisplayFloatBall(prefConfig.enableFloatBall, VrSession.enabled)
 
     /**
      * 根据设置决定是否创建悬浮球并注册交互监听器。
      * 应在 onCreate 末尾调用。
      */
     fun initialize() {
-        if (!prefConfig.enableFloatBall) return
-        requestedVisible = true
+        requestedVisible = prefConfig.enableFloatBall
+        ensureManager()
+    }
+
+    private fun ensureManager() {
+        if (!available || manager != null) return
 
         // 大小固定为50dp，透明度固定为100%
         // 根据自动隐藏延迟判断是否启用边缘吸附：延迟为0时不启用，此时用户可自由放置
@@ -80,7 +90,12 @@ class FloatBallHandler(private val game: Game, private val prefConfig: Preferenc
     }
 
     fun show() {
+        if (!available) {
+            suppress()
+            return
+        }
         requestedVisible = true
+        ensureManager()
         manager?.showFloatBall()
     }
 
@@ -90,16 +105,24 @@ class FloatBallHandler(private val game: Game, private val prefConfig: Preferenc
     }
 
     fun suppress() {
-        manager?.hideFloatBall()
+        // A configuration callback can re-add a detached window. Drop its listener in VR.
+        if (VrSession.enabled) {
+            manager?.release()
+            manager = null
+        } else {
+            manager?.hideFloatBall()
+        }
     }
 
     fun toggleVisibility() {
+        if (VrSession.enabled) return
         if (requestedVisible) hide() else show()
     }
 
     fun isRequestedVisible(): Boolean = requestedVisible
 
     fun release() {
+        released = true
         manager?.release()
         manager = null
     }

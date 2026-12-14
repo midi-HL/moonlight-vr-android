@@ -112,16 +112,19 @@ jobs:
               sys.exit('FAIL: VR preference keys without UI entry: %s' % sorted(missing))
           # Float settings are milli-units; every SeekBar entry needs divisor=1000.
           for key in ('vr_screen_scale', 'vr_screen_distance', 'vr_brightness',
-                      'vr_curvature', 'vr_head_sensitivity', 'vr_ipd_scale',
-                      'vr_gamepad_dead_zone', 'vr_zoom_scale'):
+                      'vr_curvature', 'vr_head_sensitivity', 'vr_ipd_mm',
+                      'vr_gamepad_dead_zone', 'vr_screen_to_lens_mm', 'vr_tray_to_lens_mm',
+                      'vr_distortion_k1', 'vr_distortion_k2'):
               block = re.search(r'<com\.limelight\.preferences\.SeekBarPreference\s[^>]*android:key="%s"[^>]*/>' % key,
                                 prefs, re.S)
               if not block or 'seekbar:divisor="1000"' not in block.group(0):
                   sys.exit('FAIL: %s is missing the milli-unit divisor' % key)
           renderer = (root / 'app/src/main/java/com/limelight/vr/VrTheaterRenderer.kt').read_text(encoding='utf-8')
-          # P-D3: post-process zoom must run in onFinishFrame, never onDrawEye.
-          if 'drawZoomFill(viewport' not in renderer or 'override fun onFinishFrame' not in renderer:
-              sys.exit('FAIL: onFinishFrame zoom-fill post-process is missing')
+          # Only the optional physical guide belongs after SDK distortion.
+          if 'override fun onFinishFrame' not in renderer or any(
+                  name in renderer for name in ('drawZoomFill', 'glCopyTexSubImage2D', 'glReadPixels',
+                                                'compensateZoomInto', 'applyIpdShiftInto')):
+              sys.exit('FAIL: preserve the Cardboard projection and final distorted frame')
           eye_body = renderer.split('override fun onDrawEye', 1)[1].split('private fun drawQuad', 1)[0]
           if 'glClear(' in eye_body:
               sys.exit('FAIL: glClear() must NOT be called inside onDrawEye (P-B1)')
@@ -275,5 +278,3 @@ jobs:
             app/build/reports/lint-results-nonRootDebug.*
             build/vr-native-tests/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
-
-# rerun 20261213
