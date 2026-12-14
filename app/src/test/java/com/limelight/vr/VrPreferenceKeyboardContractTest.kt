@@ -33,11 +33,17 @@ class VrPreferenceKeyboardContractTest {
             assertEquals(row.key + " XML and VR panel use the same persisted units", step,
                 (row.step * divisor).roundToInt())
 
-            for (persisted in min..max step step) {
+            val default = slider.getAttributeNS(ANDROID, "defaultValue").toInt()
+            assertEquals(row.key, min, (row.min * divisor).roundToInt())
+            assertEquals(row.key, max, (row.max * divisor).roundToInt())
+            assertEquals(row.key, default, (VrQuickPanel.valueOf(VrSettings.DEFAULT, row.key) * divisor).roundToInt())
+            for (persisted in (min..max step step) + default) {
                 for (direction in listOf(-1, 1)) {
                     // Android changes raw progress first; the shared dialog then snaps to its step.
                     val progress = (persisted + direction * keyStep).coerceIn(min, max)
-                    val snapped = ((progress.toFloat() / step).roundToInt() * step).coerceIn(min, max)
+                    val snapped = if (VrSettingsStore.isViewerRange(row.key)) {
+                        VrViewerProfile.snapMilli(progress, persisted, step, min, max)
+                    } else ((progress.toFloat() / step).roundToInt() * step).coerceIn(min, max)
                     val current = VrQuickPanel.withValue(VrSettings.DEFAULT, row.key, persisted.toFloat() / divisor)
                     val adjusted = VrQuickPanel.adjust(row, current, direction)
                     val expected = (VrQuickPanel.valueOf(adjusted, row.key) * divisor).roundToInt()

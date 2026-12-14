@@ -13,7 +13,6 @@
     <string name="vr_panel_controller">Controller</string>
     <string name="vr_panel_on">On</string>
     <string name="vr_panel_off">Off</string>
-    <string name="vr_panel_zoom">Fit zoom</string>
     <string name="vr_panel_recenter">Recenter view</string>
     <string name="vr_panel_exit">Exit VR</string>
     <string name="vr_panel_hint">↑ ↓ Browse     ← → Adjust     A Select     B Close</string>

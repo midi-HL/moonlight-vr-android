@@ -12,12 +12,12 @@ class VrCoreTest {
             screenScale = 99f,
             screenDistanceMeters = -1f,
             brightness = 0f,
-            ipdScale = 3f,
+            viewer = VrViewerProfile(ipdMm = 99f),
         ).sanitized()
         assertEquals(VrSettings.MAX_SCALE, s.screenScale)
         assertEquals(VrSettings.MIN_DISTANCE, s.screenDistanceMeters)
         assertEquals(VrSettings.MIN_BRIGHTNESS, s.brightness)
-        assertEquals(1.6f, s.ipdScale)
+        assertEquals(72f, s.viewer.ipdMm, 0f)
     }
 
     @Test
@@ -101,13 +101,13 @@ class VrCoreTest {
     fun distanceAndRepeatAreNotTruncatedByScaleClamp() {
         val distance = VrQuickPanel.rows.first { it.key == VrSettingsStore.K_DISTANCE }
         val repeat = VrQuickPanel.rows.first { it.key == VrSettingsStore.K_REPEAT }
-        assertEquals(5f, VrQuickPanel.withValue(VrSettings.DEFAULT, distance.key, 5f)
+        assertEquals(VrSettings.MAX_DISTANCE, VrQuickPanel.withValue(VrSettings.DEFAULT, distance.key, 5f)
             .screenDistanceMeters, 0.0001f)
         assertEquals(400L, VrQuickPanel.withValue(VrSettings.DEFAULT, repeat.key, 400f)
             .menuRepeatMs)
-        // Each row clamps to ITS OWN range, not a shared 0..2.2.
-        assertEquals(5f, VrQuickPanel.adjust(distance, VrSettings.DEFAULT
-            .copy(screenDistanceMeters = 4.95f), 1).screenDistanceMeters, 0.0001f)
+        // Each row clamps to its own range.
+        assertEquals(VrSettings.MAX_DISTANCE, VrQuickPanel.adjust(distance, VrSettings.DEFAULT
+            .copy(screenDistanceMeters = 2.95f), 1).screenDistanceMeters, 0.0001f)
     }
 
     @Test
@@ -145,27 +145,18 @@ class VrCoreTest {
     fun vrPreferenceKeysAreRecognised() {
         assertTrue(VrSettingsStore.isVrKey(VrSettingsStore.K_ENABLED))
         assertTrue(VrSettingsStore.isVrKey(VrSettingsStore.K_IPD))
-        assertTrue(VrSettingsStore.isVrKey(VrSettingsStore.K_ZOOM))
+        assertFalse(VrSettingsStore.isVrKey("vr_zoom_scale"))
+        assertFalse(VrSettingsStore.isVrKey("vr_ipd_scale"))
         assertTrue(VrSettingsStore.isVrKey(VrSettingsStore.K_V_FLIP))
         assertTrue(VrSettingsStore.isVrKey(VrSettingsStore.K_ALIGN_LINE))
         assertFalse(VrSettingsStore.isVrKey("list_resolution"))
     }
 
     @Test
-    fun zoomAndVerticalFlipDefaultsMatchRealDeviceFindings() {
-        // OpenNOW-VR §17.4 / §25.3: 1.35 fills the bands, OES is natively inverted.
-        assertEquals(1.35f, VrSettings.DEFAULT.zoomScale, 0.0001f)
+    fun onlySceneGeometryControlsSizeAndVideoRemainsUprightByDefault() {
+        assertEquals(1f, VrSettings.DEFAULT.zoomScale, 0f)
+        assertTrue(VrQuickPanel.rows.none { it.key == "vr_zoom_scale" || it.key == "vr_ipd_scale" })
         assertTrue(VrSettings.DEFAULT.verticalFlip)
-        assertEquals(2.50f, VrSettings.MAX_ZOOM)
-        assertEquals(2.50f, VrSettings.DEFAULT.copy(zoomScale = 99f).sanitized().zoomScale, 0.0001f)
-        assertEquals(1.00f, VrSettings.DEFAULT.copy(zoomScale = 0.1f).sanitized().zoomScale, 0.0001f)
-    }
-
-    @Test
-    fun everyRowHasItsOwnClampIncludingZoom() {
-        val zoom = VrQuickPanel.rows.first { it.key == VrSettingsStore.K_ZOOM }
-        val maxed = VrQuickPanel.withValue(VrSettings.DEFAULT, zoom.key, 2.5f)
-        assertEquals(2.5f, maxed.zoomScale, 0.0001f)
         val flippedOff = VrQuickPanel.toggle(
             VrQuickPanel.rows.first { it.key == VrSettingsStore.K_V_FLIP },
             VrSettings.DEFAULT.copy(verticalFlip = true),

@@ -7,32 +7,33 @@ import org.junit.Test
 
 class VrRenderingMathTest {
     @Test
-    fun panelCompensationIncludesOffAxisOffsetsAndPreservesDepth() {
-        // Asymmetric per-eye projection must shrink about that eye's optical centre.
-        val original = floatArrayOf(2f, .2f, .3f, .4f, .5f, 3f, .7f, .8f,
-            .9f, 1f, 1.1f, -1f, 1.3f, 1.4f, 1.5f, 1.6f)
-        for (zoom in floatArrayOf(1f, 1.35f, 2.5f)) {
-            val compensated = VrMatrix4.compensateZoomInto(original.copyOf(), zoom)
-            for (column in 0..3) {
-                assertEquals(original[column * 4], compensated[column * 4] * zoom, .000001f)
-                assertEquals(original[column * 4 + 1], compensated[column * 4 + 1] * zoom, .000001f)
-                assertEquals(original[column * 4 + 2], compensated[column * 4 + 2], 0f)
-                assertEquals(original[column * 4 + 3], compensated[column * 4 + 3], 0f)
-            }
-        }
-        assertArrayEquals(original, VrMatrix4.compensateZoomInto(original.copyOf(), 1f), 0f)
+    fun scaleCoversComfortableViewingAnglesAtTheDefaultDistance() {
+        val distance = VrSettings.DEFAULT.screenDistanceMeters
+        fun width(scale: Float) = VrScreenGeometry.angularWidthDegrees(scale, distance)
+        assertEquals(65f, width(VrSettings.DEFAULT.screenScale), 0.1f)
+        assertEquals(50f, width(VrSettings.MIN_SCALE), 1.1f)
+        assertEquals(85f, width(VrSettings.MAX_SCALE), 0.5f)
+        assertTrue(VrScreenGeometry.angularWidthDegrees(1f, 3f) < width(1f))
     }
 
     @Test
-    fun failedZoomCopyKeepsCompensatedPanelInsideItsUnzoomedBounds() {
-        val projection = VrMatrix4.identity()
-        val compensated = VrMatrix4.compensateZoomInto(projection.copyOf(), 2.5f)
-        for (x in floatArrayOf(-.8f, .8f)) for (y in floatArrayOf(-.7f, .7f)) {
-            assertTrue(kotlin.math.abs(compensated[0] * x) <= kotlin.math.abs(x))
-            assertTrue(kotlin.math.abs(compensated[5] * y) <= kotlin.math.abs(y))
+    fun sceneAndFittedVideoPreserveTheirOwnAspectAcrossPhonesAndTablets() {
+        for (window in listOf(16f / 9, 19.5f / 9, 20f / 9, 21f / 9, 16f / 10)) {
+            val distance = VrSettings.DEFAULT.screenDistanceMeters
+            val scene = VrScreenGeometry.build(1f, distance, 0f, 0f, window).positions
+            val w = scene[6] - scene[0]
+            val h = scene[4] - scene[1]
+            assertEquals(window, w / h, 0.0001f)
+            assertEquals(65.0, Math.toDegrees(2.0 * kotlin.math.atan(w / (2.0 * distance))), 0.1)
+            for (aspect in listOf(4f / 3, 16f / 9, 21f / 9, window)) {
+                val video = VrScreenGeometry.buildFittedVideo(1f, distance, 0f, window, aspect).positions
+                val vw = video[6] - video[0]
+                val vh = video[4] - video[1]
+                assertEquals(aspect, vw / vh, 0.0001f)
+                assertTrue(vw <= w + 0.0001f && vh <= h + 0.0001f)
+                assertEquals(1f, maxOf(vw / w, vh / h), 0.0001f)
+            }
         }
-        assertEquals(.4f, compensated[0], .000001f)
-        assertEquals(.4f, compensated[5], .000001f)
     }
 
     @Test
@@ -79,7 +80,7 @@ class VrRenderingMathTest {
         val width = video.positions[6] - video.positions[0]
         val height = video.positions[4] - video.positions[1]
 
-        assertEquals(VrScreenGeometry.halfWidth(1f, 4f / 3f) * 2f, width, 0.001f)
+        assertEquals(VrScreenGeometry.halfWidth(1f) * 2f, width, 0.001f)
         assertEquals(16f / 9f, width / height, 0.001f)
     }
 }
