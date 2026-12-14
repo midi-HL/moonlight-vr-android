@@ -14,6 +14,8 @@ import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.TextView
 import com.limelight.utils.VrToast as Toast
+import com.limelight.vr.VrSettingsStore
+import com.limelight.vr.VrViewerProfile
 
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.PreferenceDialogFragmentCompat
@@ -146,7 +148,8 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
         // SeekBar
         // 当最小值为负数（如 -20dB）时使用偏移映射：progress 范围 0..(max-min)，
         // 显示值 = min + progress，保证 0 值位于滑块正中且负值可调。
-        val usesOffsetRange = !pref.isLogarithmic && pref.minValue < 0
+        val viewerRange = VrSettingsStore.isViewerRange(pref.key)
+        val usesOffsetRange = !pref.isLogarithmic && (pref.minValue < 0 || viewerRange)
         seekBar = layout.findViewById(R.id.pref_seekbar)
         seekBar!!.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, value: Int, fromUser: Boolean) {
@@ -168,7 +171,11 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
                 }
 
                 if (!pref.isLogarithmic) {
-                    val roundedValue = maxOf(pref.minValue, (displayValue.toFloat() / pref.stepSize).roundToInt() * pref.stepSize)
+                    // Preserve off-grid V2 defaults and migrated IPD when opening a slider.
+                    val roundedValue = if (viewerRange) {
+                        VrViewerProfile.snapMilli(displayValue, pref.currentValue, pref.stepSize,
+                            pref.minValue, pref.maxValue)
+                    } else maxOf(pref.minValue, (displayValue.toFloat() / pref.stepSize).roundToInt() * pref.stepSize)
                     val snappedProgress = if (usesOffsetRange) roundedValue - pref.minValue else roundedValue
                     if (snappedProgress != value) {
                         seekBar.progress = snappedProgress
@@ -345,7 +352,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
             val valueToSave = when {
                 enteredValue != null -> enteredValue!!
                 pref.isLogarithmic -> pref.linearToLog(seekBar!!.progress)
-                !pref.isLogarithmic && pref.minValue < 0 -> seekBar!!.progress + pref.minValue
+                pref.minValue < 0 || VrSettingsStore.isViewerRange(pref.key) -> seekBar!!.progress + pref.minValue
                 else -> seekBar!!.progress
             }
             if (persistValue(pref, valueToSave) &&
