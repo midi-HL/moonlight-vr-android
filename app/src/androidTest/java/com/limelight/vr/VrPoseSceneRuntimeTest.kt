@@ -64,7 +64,7 @@ class VrPoseSceneRuntimeTest {
                 VrSession.updateSettings(activity, VrSettings.DEFAULT.copy(enabled = false,
                     headTrackingEnabled = true, headTrackingSensitivity = 1f, recenterOnEnter = true,
                     screenScale = 0.8f, screenDistanceMeters = 2f, brightness = 1f, curvature = 0f,
-                    ipdScale = 1f, zoomScale = 1f, showCenterAlignmentLine = false))
+                    showCenterAlignmentLine = false))
                 VrSession.setPanelOpen(false)
                 @Suppress("DEPRECATION")
                 activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or

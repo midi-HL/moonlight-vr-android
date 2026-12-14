@@ -69,7 +69,7 @@ class VrPanelInteractionRuntimeTest {
     @Test fun selectedRangeAdjustsImmediatelyWithDpadAndPersists() = fixture { activity ->
         VrSession.setPanelOpen(true)
         for (key in listOf(VrSettingsStore.K_SCALE, VrSettingsStore.K_DISTANCE,
-            VrSettingsStore.K_CURVATURE, VrSettingsStore.K_IPD, VrSettingsStore.K_ZOOM)) {
+            VrSettingsStore.K_CURVATURE, VrSettingsStore.K_IPD, VrSettingsStore.K_SCREEN_TO_LENS)) {
             val index = VrQuickPanel.rows.indexOfFirst { it.key == key }
             VrSession.setSelectedIndex(index)
             val before = VrQuickPanel.valueOf(VrSession.settings, key)

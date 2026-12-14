@@ -178,10 +178,10 @@ class VrRuntimeTest {
     @Test fun controllerStepsKeepTheirExactPersistedMilliUnits() {
         val original = VrSettingsStore.load(context)
         try {
-            for (steps in listOf(27, 30, 33, 36, 40, 43, 46, 49)) {
-                val expected = steps * 0.02f
-                VrSettingsStore.save(context, VrSettings.DEFAULT.copy(ipdScale = expected))
-                assertEquals(expected, VrSettingsStore.load(context).ipdScale, 0.000001f)
+            for (expected in listOf(55f, 58.5f, 60.25f, 63.9f, 66.75f, 69f, 71.5f, 72f)) {
+                val viewer = VrSettings.DEFAULT.viewer.copy(ipdMm = expected)
+                VrSettingsStore.save(context, VrSettings.DEFAULT.copy(viewer = viewer))
+                assertEquals(expected, VrSettingsStore.load(context).viewer.ipdMm, 0.000001f)
             }
             for (steps in listOf(9, 10, 15, 18, 20, 23, 27)) {
                 val expected = steps * 0.01f
@@ -246,8 +246,8 @@ class VrRuntimeTest {
             scenario.onActivity { activity ->
                 VrSession.setEnabled(activity, true)
                 VrSession.updateSettings(activity, VrSession.settings.copy(
-                    headTrackingEnabled = false, screenScale = 0.5f, screenDistanceMeters = 5f,
-                    brightness = 0.3f, curvature = 1f, zoomScale = 2.5f))
+                    headTrackingEnabled = false, screenScale = VrSettings.MIN_SCALE,
+                    screenDistanceMeters = VrSettings.MAX_DISTANCE, brightness = 0.3f, curvature = 1f))
                 VrSession.setPanelOpen(true)
                 VrSession.setSelectedIndex(2)
             }

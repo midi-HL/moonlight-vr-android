@@ -24,13 +24,13 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Real decoder -> production SurfaceTexture/ST matrix/OES -> Cardboard -> zoom pixels. */
+/** Real decoder -> production SurfaceTexture/ST matrix/OES -> Cardboard -> stereo pixels. */
 @RunWith(AndroidJUnit4::class)
 class VrVideoOrientationRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
-    @Test fun decodedVideoStaysUprightThroughStereoZoomAndExplicitFlip() {
+    @Test fun decodedVideoStaysUprightThroughStereoAndExplicitFlip() {
         val original = VrSession.settings
         instrumentation.runOnMainSync { VrSession.setEnabled(context, false) }
         val scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java)
@@ -55,8 +55,8 @@ class VrVideoOrientationRuntimeTest {
             }
             scenario.onActivity { activity ->
                 VrSession.updateSettings(activity, VrSettings.DEFAULT.copy(enabled = false,
-                    headTrackingEnabled = false, screenScale = 0.65f, screenDistanceMeters = 2.5f,
-                    brightness = 1f, curvature = 0f, ipdScale = 1f, zoomScale = 1f,
+                    headTrackingEnabled = false, screenScale = VrSettings.MIN_SCALE,
+                    screenDistanceMeters = 2.5f, brightness = 1f, curvature = 0f,
                     verticalFlip = VrSettings.DEFAULT.verticalFlip, showCenterAlignmentLine = false))
                 VrSession.setPanelOpen(false)
                 @Suppress("DEPRECATION")
@@ -83,28 +83,16 @@ class VrVideoOrientationRuntimeTest {
             assertNotNull("Production renderer did not install its video SurfaceTexture", output)
             codec = decodeFixture(requireNotNull(output))
             val upright = awaitPixels("video-default-upright.png") { it.upright(false) }
-            val zoomScale = 1.35f
-            scenario.onActivity { VrSession.updateSettings(it, VrSession.settings.copy(zoomScale = zoomScale)) }
-            val zoomed = awaitPixels("video-zoom-135-upright.png") { frame ->
-                frame.upright(false) && frame.width == upright.width && frame.eyes.indices.all { eye ->
-                    val split = frame.width / 2
-                    val anchor = if (eye == 0) split / 2.0 else (split + frame.width) / 2.0
-                    val tolerance = max(4.0, upright.separation(eye) * 0.05)
-                    // The lens profile can place the image off center before zoom. Scale that offset
-                    // about the corresponding eye's viewport center, not the full-screen midpoint.
-                    frame.eyes[eye].indices.all { color ->
-                        val expectedX = anchor + (upright.eyes[eye][color].x - anchor) * zoomScale
-                        abs(frame.eyes[eye][color].x - expectedX) < tolerance
-                    }
-                }
-            }
+            assertEquals("Post-distortion zoom must remain disabled", 1f, VrSession.settings.zoomScale, 0f)
             scenario.onActivity { VrSession.updateSettings(it, VrSession.settings.copy(
                 verticalFlip = !VrSettings.DEFAULT.verticalFlip)) }
-            awaitPixels("video-zoom-135-explicit-flip.png") { frame ->
+            awaitPixels("video-explicit-flip.png") { frame ->
                 frame.upright(true) && frame.eyes.indices.all { eye ->
                     frame.eyes[eye].indices.all { color ->
-                        abs(frame.eyes[eye][color].x - zoomed.eyes[eye][color].x) <
-                            max(8.0, zoomed.separation(eye) * 0.2)
+                        // Flipping the video changes its vertical orientation only. The frame must
+                        // stay at the same per-eye anchor because no final-image zoom is applied.
+                        abs(frame.eyes[eye][color].x - upright.eyes[eye][color].x) <
+                            max(8.0, upright.separation(eye) * 0.2)
                     }
                 }
             }

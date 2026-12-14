@@ -88,7 +88,7 @@ class StreamSettingsVrPreferenceSyncTest {
 
     @Test
     fun quickPanelRangesRefreshExistingValuesSummariesAndNextEditor() {
-        for (key in listOf(VrSettingsStore.K_SCALE, VrSettingsStore.K_ZOOM, VrSettingsStore.K_REPEAT)) {
+        for (key in listOf(VrSettingsStore.K_SCALE, VrSettingsStore.K_DISTANCE, VrSettingsStore.K_REPEAT)) {
             val row = showPreference(key)
             lateinit var originalActivity: StreamSettings
             lateinit var originalPreference: SeekBarPreference

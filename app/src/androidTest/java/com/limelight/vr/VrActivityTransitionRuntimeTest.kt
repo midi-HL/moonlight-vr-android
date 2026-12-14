@@ -58,7 +58,7 @@ class VrActivityTransitionRuntimeTest {
                 VrSession.updateSettings(activity, VrSettings.DEFAULT.copy(
                     enabled = true, headTrackingEnabled = true, recenterOnEnter = true,
                     screenScale = 1f, screenDistanceMeters = 2f, curvature = 0f,
-                    brightness = 1f, zoomScale = 1f))
+                    brightness = 1f))
                 installMarker(activity, SOURCE_MARKER)
             }
             awaitStereoScene("activity-source-vr", SOURCE_MARKER) {
