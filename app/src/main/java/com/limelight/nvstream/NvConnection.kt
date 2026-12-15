@@ -41,6 +41,20 @@ import com.limelight.nvstream.input.MouseButtonPacket
 import com.limelight.nvstream.jni.MoonBridge
 import com.limelight.utils.HdrCapabilityHelper
 
+// A request already sent cannot be undone. Check again when it returns so a
+// cancelled quit cannot advance to launch, or report a stale failure to the UI.
+internal inline fun runHostAppRequest(
+    isStopped: () -> Boolean,
+    request: () -> Boolean,
+    onFailure: () -> Unit,
+): Boolean {
+    if (isStopped()) return false
+    val success = request()
+    if (isStopped()) return false
+    if (!success) onFailure()
+    return success
+}
+
 open class NvConnection(
     private val appContext: Context,
     host: ComputerDetails.AddressTuple,
@@ -304,11 +318,13 @@ open class NvConnection(
 
     @Throws(XmlPullParserException::class, IOException::class, InterruptedException::class)
     private fun startApp(): Boolean {
+        if (stopped) return false
         val h = NvHTTP(context.serverAddress, context.httpsPort, uniqueId, clientName, context.serverCert, cryptoProvider)
         val connListener = context.connListener
         val streamConfig = context.streamConfig
 
         val serverInfo = timeConnectionStep("serverinfo") { h.getServerInfo(true) }
+        if (stopped) return false
 
         context.serverAppVersion = h.getServerVersion(serverInfo)
 
@@ -371,11 +387,14 @@ open class NvConnection(
             context.negotiatedPacketSize = streamConfig.maxPacketSize
         }
 
+        if (stopped) return false
         var app = streamConfig.app
 
         if (!streamConfig.app.isInitialized()) {
             LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead")
-            app = h.getAppByName(streamConfig.app.appName) ?: run {
+            val found = h.getAppByName(streamConfig.app.appName)
+            if (stopped) return false
+            app = found ?: run {
                 connListener.displayMessage(appContext.getString(R.string.connection_app_missing, streamConfig.app.appName))
                 return false
             }
@@ -408,11 +427,14 @@ open class NvConnection(
         }
 
         try {
-            if (!h.launchApp(context, "resume", appId, context.negotiatedHdr)) {
-                connListener.displayMessage(appContext.getString(R.string.connection_resume_failed))
-                return false
-            }
+            val resumed = runHostAppRequest(
+                isStopped = { stopped },
+                request = { h.launchApp(context, "resume", appId, context.negotiatedHdr) },
+                onFailure = { connListener.displayMessage(appContext.getString(R.string.connection_resume_failed)) },
+            )
+            if (!resumed) return false
         } catch (e: HostHttpResponseException) {
+            if (stopped) return false
             when (e.getErrorCode()) {
                 470 -> {
                     connListener.displayMessage(
@@ -443,11 +465,14 @@ open class NvConnection(
         }
 
         try {
-            if (!h.quitApp()) {
-                connListener.displayMessage(appContext.getString(R.string.connection_quit_failed))
-                return false
-            }
+            val quit = runHostAppRequest(
+                isStopped = { stopped },
+                request = { h.quitApp() },
+                onFailure = { connListener.displayMessage(appContext.getString(R.string.connection_quit_failed)) },
+            )
+            if (!quit) return false
         } catch (e: HostHttpResponseException) {
+            if (stopped) return false
             if (e.getErrorCode() == 599) {
                 connListener.displayMessage(
                     appContext.getString(R.string.connection_foreign_session_quit, e.getErrorCode())
@@ -467,10 +492,12 @@ open class NvConnection(
             return false
         }
 
-        if (!h.launchApp(context, "launch", context.streamConfig.app.appId, context.negotiatedHdr)) {
-            context.connListener.displayMessage(appContext.getString(R.string.connection_launch_failed))
-            return false
-        }
+        val launched = runHostAppRequest(
+            isStopped = { stopped },
+            request = { h.launchApp(context, "launch", context.streamConfig.app.appId, context.negotiatedHdr) },
+            onFailure = { context.connListener.displayMessage(appContext.getString(R.string.connection_launch_failed)) },
+        )
+        if (!launched) return false
 
         LimeLog.info("Launched new game session")
         return true
@@ -493,21 +520,27 @@ open class NvConnection(
             // The preflight creates and tears down the Vulkan/Surface candidate.
             // Keep it on this worker so Surface callbacks remain responsive,
             // and complete it before capability/RTSP negotiation begins.
-            if (!preparePyrowaveForSurface(videoDecoderRenderer)) {
+            val prepared = preparePyrowaveForSurface(videoDecoderRenderer)
+            if (stopped) return@Thread
+            if (!prepared) {
                 context.connListener.stageFailed(appName, 0, 0)
                 return@Thread
             }
             context.videoCapabilities = videoDecoderRenderer.getCapabilities()
+            if (stopped) return@Thread
 
             context.connListener.stageStarting(appName)
 
             try {
-                if (!timeConnectionStep("app negotiation") { startApp() }) {
+                val negotiated = timeConnectionStep("app negotiation") { startApp() }
+                if (stopped) return@Thread
+                if (!negotiated) {
                     context.connListener.stageFailed(appName, 0, 0)
                     return@Thread
                 }
                 context.connListener.stageComplete(appName)
             } catch (e: HostHttpResponseException) {
+                if (stopped) return@Thread
                 e.printStackTrace()
                 val hostMessage = when (e.getSunshineErrorCode()) {
                     "VDD_NOT_SUPPORTED" ->
@@ -520,16 +553,19 @@ open class NvConnection(
                 context.connListener.stageFailed(appName, 0, e.getErrorCode())
                 return@Thread
             } catch (e: XmlPullParserException) {
+                if (stopped) return@Thread
                 e.printStackTrace()
                 context.connListener.displayMessage(e.message ?: "")
                 context.connListener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 or MoonBridge.ML_PORT_FLAG_TCP_47989, 0)
                 return@Thread
             } catch (e: IOException) {
+                if (stopped) return@Thread
                 e.printStackTrace()
                 context.connListener.displayMessage(e.message ?: "")
                 context.connListener.stageFailed(appName, MoonBridge.ML_PORT_FLAG_TCP_47984 or MoonBridge.ML_PORT_FLAG_TCP_47989, 0)
                 return@Thread
             } catch (e: InterruptedException) {
+                if (stopped) return@Thread
                 context.connListener.displayMessage(appContext.getString(R.string.connection_interrupted))
                 context.connListener.stageFailed(appName, 0, 0)
                 return@Thread
