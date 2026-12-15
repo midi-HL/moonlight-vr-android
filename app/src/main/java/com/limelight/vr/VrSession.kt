@@ -31,6 +31,14 @@ import androidx.annotation.RequiresApi
 import com.limelight.Game
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Disconnect ends a menu gesture even if Game stays foreground for the error dialog. */
+internal fun VrGamepadRouter.cancelStreamMenuHold(cancelTimer: () -> Unit) {
+    if (!isMenuHoldArmed()) return
+    cancelTimer()
+    // Retain ownership of both host-forwarded and VR-captured releases until their UPs.
+    cancelWindowInput()
+}
+
 /**
  * Application-wide VR state. Registered once from [com.limelight.LimelightApplication].
  *
@@ -227,6 +235,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     internal fun onStreamStopped(game: Game) {
         if (activeActivity !== game) return
+        router.cancelStreamMenuHold(::cancelHold)
         streamAxes.clear()
         if (streamTools != null) setPanelOpen(false)
     }
@@ -314,14 +323,12 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         sourceId: Int,
         buttons: Int,
         leftX: Float, leftY: Float,
-        rightX: Float, rightY: Float,
-        leftTrigger: Float, rightTrigger: Float,
+        position: VrAxisPosition,
         timeMs: Long,
     ): VrDriverSnapshotRouter.Result {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (activeActivity !== activity) return VrDriverSnapshotRouter.Result(buttons, captured = false)
-        val result = driverSnapshots.update(sourceId, buttons, leftX, leftY, rightX, rightY,
-            leftTrigger, rightTrigger, timeMs, settings.gamepadDeadZone, settings.menuRepeatMs,
+        val result = driverSnapshots.update(sourceId, buttons, position, timeMs, settings.menuRepeatMs,
             panelOpen = { panelOpen },
             onKey = { key, action, repeated ->
                 handle(router.onKey(key, action, true, sourceId, repeated))

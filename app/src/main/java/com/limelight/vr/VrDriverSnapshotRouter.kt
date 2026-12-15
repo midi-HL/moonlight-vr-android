@@ -1,7 +1,6 @@
 package com.limelight.vr
 
 import com.limelight.nvstream.input.ControllerPacket
-import kotlin.math.abs
 
 /** Pure mapping for controllers whose USB/native backend reports snapshots instead of Android events. */
 internal class VrDriverSnapshotRouter {
@@ -11,26 +10,24 @@ internal class VrDriverSnapshotRouter {
         var buttons: Int = 0,
         var ownedButtons: Int = 0,
         var waitForNeutral: Boolean = false,
+        val release: VrAxisRelease = VrAxisRelease(),
         var lastDirectionMs: Long = Long.MIN_VALUE,
     )
 
     private val states = HashMap<Int, State>()
 
     fun beginCapture() {
-        states.values.forEach { it.waitForNeutral = true }
+        states.values.forEach {
+            it.waitForNeutral = true
+            it.release.reset()
+        }
     }
 
     fun update(
         sourceId: Int,
         buttons: Int,
-        leftX: Float,
-        leftY: Float,
-        rightX: Float,
-        rightY: Float,
-        leftTrigger: Float,
-        rightTrigger: Float,
+        position: VrAxisPosition,
         timeMs: Long,
-        deadZone: Float,
         repeatMs: Long,
         panelOpen: () -> Boolean,
         onKey: (keyCode: Int, action: Int, repeated: Boolean) -> Boolean,
@@ -58,10 +55,13 @@ internal class VrDriverSnapshotRouter {
                 onKey(key, VrKeys.ACTION_DOWN, true)
             }
         }
+        if (wasOpen || open) state.release.reset()
+        if (state.waitForNeutral && state.release.settled(timeMs) &&
+            (buttons != 0 || position == VrAxisPosition.ACTIVE)) state.waitForNeutral = false
         val capture = wasOpen || open || state.waitForNeutral
-        if (!open && buttons == 0 && abs(leftX) <= deadZone && abs(leftY) <= deadZone &&
-            abs(rightX) <= deadZone && abs(rightY) <= deadZone && leftTrigger <= 0.1f && rightTrigger <= 0.1f) {
-            state.waitForNeutral = false
+        if (!open && state.waitForNeutral) {
+            if (buttons != 0) state.release.reset()
+            else if (state.release.centered(position, timeMs)) state.waitForNeutral = false
         }
         return Result(if (capture) 0 else buttons and state.ownedButtons.inv(), capture)
     }

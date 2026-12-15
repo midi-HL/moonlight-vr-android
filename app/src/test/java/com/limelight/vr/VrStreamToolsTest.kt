@@ -98,36 +98,76 @@ class VrStreamToolsTest {
         assertEquals(0, recentered)
     }
 
+    @Test fun tailFollowsHostCalibrationAndEachStickRadiusUntilRelease() {
+        val axes = VrAxisOwnership()
+        fun sample(left: Float = 0f, right: Float = 0f, hat: Float = 0f, trigger: Float = 0f,
+                   capturing: Boolean = false): Boolean {
+            val calibrated = com.limelight.binding.input.recenterStickAxis(left, .1f)
+            val position = VrAxisPosition.of(calibrated, 0f, 0f, right, 0f, trigger, .07f, .11f, .3f, hatY = hat)
+            return axes.consumeTail(1, position, capturing, 10L)
+        }
+        assertFalse(sample(left = 1f, capturing = true))
+        assertTrue(sample(left = .25f))
+        assertTrue(sample(left = .21f))
+        assertTrue(sample(left = .1f, right = -.13f))
+        assertTrue(sample(left = .1f, hat = 1f))
+        assertTrue(sample(left = .1f, trigger = .31f))
+        assertTrue(sample(left = .1f, right = .1f, trigger = .3f))
+        assertFalse(sample(left = 1f))
+    }
+
+    @Test fun driftNeedsTimeToSettleAndDisconnectDropsOnlyThatPadsTail() {
+        val axes = VrAxisOwnership()
+        for (id in 1..2) assertFalse(axes.consumeTail(id, VrAxisPosition.ACTIVE, true, 0L))
+        axes.forget(1)
+        assertFalse(axes.owns(1))
+        assertTrue(axes.consumeTail(2, VrAxisPosition.DRIFT, false, 10L))
+        assertTrue(axes.consumeTail(2, VrAxisPosition.ACTIVE, false, 20L))
+        assertTrue(axes.consumeTail(2, VrAxisPosition.DRIFT, false, 50L))
+        assertTrue(axes.consumeTail(2, VrAxisPosition.DRIFT, false, 260L))
+        assertTrue(axes.owns(2))
+        assertTrue(axes.consumeTail(2, VrAxisPosition.DRIFT, false, 300L))
+        assertFalse(axes.owns(2))
+    }
+
+    @Test fun edgeOnlyPadCanStartANewMovementAfterSettlingOffCenter() {
+        val axes = VrAxisOwnership()
+        assertFalse(axes.consumeTail(1, VrAxisPosition.ACTIVE, true, 0L))
+        assertTrue(axes.consumeTail(1, VrAxisPosition.DRIFT, false, 10L))
+        assertFalse(axes.consumeTail(1, VrAxisPosition.ACTIVE, false, 500L))
+        assertFalse(axes.owns(1))
+    }
+
     @Test fun deflectedStickCannotReachHostUntilAfterNeutral() {
         val axes = VrAxisOwnership()
         // During capture the regular navigation handler still needs each sample.
-        assertFalse(axes.consumeTail(7, active = true, capturing = true))
-        assertFalse(axes.consumeTail(7, active = true, capturing = true))
-        repeat(3) { assertTrue(axes.consumeTail(7, active = true, capturing = false)) }
-        assertTrue(axes.consumeTail(7, active = false, capturing = false))
-        assertFalse(axes.consumeTail(7, active = true, capturing = false))
-        assertFalse(axes.consumeTail(7, active = false, capturing = false))
+        assertFalse(axes.consumeTail(7, VrAxisPosition.ACTIVE, true, 0L))
+        assertFalse(axes.consumeTail(7, VrAxisPosition.ACTIVE, true, 0L))
+        repeat(3) { assertTrue(axes.consumeTail(7, VrAxisPosition.ACTIVE, false, 10L)) }
+        assertTrue(axes.consumeTail(7, VrAxisPosition.NEUTRAL, false, 10L))
+        assertFalse(axes.consumeTail(7, VrAxisPosition.ACTIVE, false, 10L))
+        assertFalse(axes.consumeTail(7, VrAxisPosition.NEUTRAL, false, 10L))
     }
 
     @Test fun releaseOnOneControllerDoesNotAffectAnotherOrClaimIdleControllers() {
         val axes = VrAxisOwnership()
-        for (id in listOf(3, 5)) assertFalse(axes.consumeTail(id, active = true, capturing = true))
-        assertFalse(axes.consumeTail(9, active = false, capturing = true))
-        assertFalse(axes.consumeTail(9, active = true, capturing = false))
-        assertTrue(axes.consumeTail(3, active = false, capturing = false))
-        assertTrue(axes.consumeTail(5, active = true, capturing = false))
-        assertFalse(axes.consumeTail(3, active = true, capturing = false))
-        assertTrue(axes.consumeTail(5, active = false, capturing = false))
-        assertFalse(axes.consumeTail(5, active = true, capturing = false))
+        for (id in listOf(3, 5)) assertFalse(axes.consumeTail(id, VrAxisPosition.ACTIVE, true, 0L))
+        assertFalse(axes.consumeTail(9, VrAxisPosition.NEUTRAL, true, 0L))
+        assertFalse(axes.consumeTail(9, VrAxisPosition.ACTIVE, false, 10L))
+        assertTrue(axes.consumeTail(3, VrAxisPosition.NEUTRAL, false, 10L))
+        assertTrue(axes.consumeTail(5, VrAxisPosition.ACTIVE, false, 10L))
+        assertFalse(axes.consumeTail(3, VrAxisPosition.ACTIVE, false, 10L))
+        assertTrue(axes.consumeTail(5, VrAxisPosition.NEUTRAL, false, 10L))
+        assertFalse(axes.consumeTail(5, VrAxisPosition.ACTIVE, false, 10L))
     }
 
     @Test fun neutralDuringCaptureOrDisconnectClearsThePendingTail() {
         val axes = VrAxisOwnership()
-        assertFalse(axes.consumeTail(1, active = true, capturing = true))
-        assertFalse(axes.consumeTail(1, active = false, capturing = true))
-        assertFalse(axes.consumeTail(1, active = true, capturing = false))
-        for (id in 1..2) assertFalse(axes.consumeTail(id, active = true, capturing = true))
+        assertFalse(axes.consumeTail(1, VrAxisPosition.ACTIVE, true, 0L))
+        assertFalse(axes.consumeTail(1, VrAxisPosition.NEUTRAL, true, 0L))
+        assertFalse(axes.consumeTail(1, VrAxisPosition.ACTIVE, false, 10L))
+        for (id in 1..2) assertFalse(axes.consumeTail(id, VrAxisPosition.ACTIVE, true, 0L))
         axes.clear()
-        for (id in 1..2) assertFalse(axes.consumeTail(id, active = true, capturing = false))
+        for (id in 1..2) assertFalse(axes.consumeTail(id, VrAxisPosition.ACTIVE, false, 10L))
     }
 }

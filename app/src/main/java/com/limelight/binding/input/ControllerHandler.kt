@@ -51,6 +51,7 @@ import com.limelight.ui.GameGestures
 import com.limelight.ui.GameMenuAxisSourceLifecycle
 import com.limelight.utils.Vector2d
 import com.limelight.utils.CompletionSignal
+import com.limelight.vr.VrAxisPosition
 import com.limelight.vr.VrSession
 
 import org.cgutman.shieldcontrollerextensions.SceManager
@@ -879,6 +880,7 @@ class ControllerHandler(
     }
 
     override fun onInputDeviceRemoved(deviceId: Int) {
+        VrSession.streamAxes.forget(deviceId)
         removeInitialControllerSource(inputSource(deviceId))
         systemWaveformRoutes.entries.filter { it.value.inputId == deviceId }.forEach {
             invalidateSystemWaveformRoute(it.key, it.value)
@@ -2446,11 +2448,6 @@ class ControllerHandler(
         context: InputDeviceContext, lsX: Float, lsY: Float, rsX: Float,
         rsY: Float, lt: Float, rt: Float, hatX: Float, hatY: Float
     ) {
-        @Suppress("NAME_SHADOWING")
-        var lt = lt
-        @Suppress("NAME_SHADOWING")
-        var rt = rt
-
         if (context.leftStickXAxis != -1 && context.leftStickYAxis != -1) {
             val leftStickVector = populateCachedVector(lsX, lsY)
 
@@ -2476,32 +2473,6 @@ class ControllerHandler(
         }
 
         if (context.leftTriggerAxis != -1 && context.rightTriggerAxis != -1) {
-            // Android sends an initial 0 value for trigger axes even if the trigger
-            // should be negative when idle. After the first touch, the axes will go back
-            // to normal behavior, so ignore triggersIdleNegative for each trigger until
-            // first touch.
-            if (lt != 0f) {
-                context.leftTriggerAxisUsed = true
-            }
-            if (rt != 0f) {
-                context.rightTriggerAxisUsed = true
-            }
-            if (context.triggersIdleNegative) {
-                if (context.leftTriggerAxisUsed) {
-                    lt = (lt + 1) / 2
-                }
-                if (context.rightTriggerAxisUsed) {
-                    rt = (rt + 1) / 2
-                }
-            }
-
-            if (lt <= context.triggerDeadzone) {
-                lt = 0f
-            }
-            if (rt <= context.triggerDeadzone) {
-                rt = 0f
-            }
-
             context.leftTrigger = (lt * 0xFF).toInt().toByte()
             context.rightTrigger = (rt * 0xFF).toInt().toByte()
         }
@@ -2759,7 +2730,26 @@ class ControllerHandler(
 
     fun handleMotionEvent(event: MotionEvent): Boolean {
         val context = getContextForEvent(event) ?: return true
+        readMotionAxes(context, event) { lx, ly, rx, ry, lt, rt, hx, hy ->
+            handleAxisSet(context, lx, ly, rx, ry, lt, rt, hx, hy)
+        }
+        return true
+    }
 
+    internal fun vrAxisPosition(event: MotionEvent): VrAxisPosition? {
+        val context = getContextForEvent(event) ?: return null
+        return readMotionAxes(context, event) { lx, ly, rx, ry, lt, rt, hx, hy ->
+            VrAxisPosition.of(lx, ly, rx, ry, lt, rt, context.leftStickDeadzoneRadius,
+                context.rightStickDeadzoneRadius, context.triggerDeadzone, hx, hy)
+        }
+    }
+
+    // Decode the same device axes for host forwarding and VR release. During capture we still
+    // learn negative-idle trigger ranges, without updating the host state or sending packets.
+    private inline fun <T> readMotionAxes(
+        context: InputDeviceContext, event: MotionEvent,
+        use: (Float, Float, Float, Float, Float, Float, Float, Float) -> T,
+    ): T {
         var lsX = 0f; var lsY = 0f; var rsX = 0f; var rsY = 0f
         var rt = 0f; var lt = 0f; var hatX = 0f; var hatY = 0f
 
@@ -2779,6 +2769,31 @@ class ControllerHandler(
         if (context.leftTriggerAxis != -1 && context.rightTriggerAxis != -1) {
             lt = event.getAxisValue(context.leftTriggerAxis)
             rt = event.getAxisValue(context.rightTriggerAxis)
+            // Android sends an initial 0 value for trigger axes even if the trigger
+            // should be negative when idle. After the first touch, the axes will go back
+            // to normal behavior, so ignore triggersIdleNegative for each trigger until
+            // first touch.
+            if (lt != 0f) {
+                context.leftTriggerAxisUsed = true
+            }
+            if (rt != 0f) {
+                context.rightTriggerAxisUsed = true
+            }
+            if (context.triggersIdleNegative) {
+                if (context.leftTriggerAxisUsed) {
+                    lt = (lt + 1) / 2
+                }
+                if (context.rightTriggerAxisUsed) {
+                    rt = (rt + 1) / 2
+                }
+            }
+
+            if (lt <= context.triggerDeadzone) {
+                lt = 0f
+            }
+            if (rt <= context.triggerDeadzone) {
+                rt = 0f
+            }
         }
 
         if (context.hatXAxis != -1 && context.hatYAxis != -1) {
@@ -2786,9 +2801,7 @@ class ControllerHandler(
             hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
         }
 
-        handleAxisSet(context, lsX, lsY, rsX, rsY, lt, rt, hatX, hatY)
-
-        return true
+        return use(lsX, lsY, rsX, rsY, lt, rt, hatX, hatY)
     }
 
     // ========== Mouse Emulation ==========
@@ -3608,9 +3621,11 @@ class ControllerHandler(
 
         val context = driverControllerContexts[controllerId] ?: return
         if (!isContextUsable(context)) return
+        val position = VrAxisPosition.of(leftStickX, leftStickY, rightStickX, rightStickY,
+            leftTrigger, rightTrigger, context.leftStickDeadzoneRadius, context.rightStickDeadzoneRadius,
+            context.triggerDeadzone)
         val vrInput = VrSession.onDriverSnapshot(activityContext, usbGameMenuAxisSourceId(controllerId),
-            buttonFlags, leftStickX, leftStickY, rightStickX, rightStickY,
-            leftTrigger, rightTrigger, SystemClock.uptimeMillis())
+            buttonFlags, leftStickX, leftStickY, position, SystemClock.uptimeMillis())
         if (vrInput.captured || isVrPanelCapturing) {
             vrCapturedDriverIds[controllerId] = true
             return

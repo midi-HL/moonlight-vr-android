@@ -292,12 +292,17 @@ object VrInputDispatcher {
         if (!VrGamepadRouter.isGamepad(event.source)) return false
         if (activity is Game && (event.actionMasked == MotionEvent.ACTION_MOVE ||
                 event.actionMasked == MotionEvent.ACTION_CANCEL)) {
-            val active = event.actionMasked == MotionEvent.ACTION_MOVE &&
-                (kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_X)) > VrSession.settings.gamepadDeadZone ||
-                    kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_Y)) > VrSession.settings.gamepadDeadZone ||
-                    kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_HAT_X)) > 0.5f ||
-                    kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_HAT_Y)) > 0.5f)
-            if (VrSession.streamAxes.consumeTail(event.deviceId, active, VrSession.streamTools != null)) return true
+            val capturing = VrSession.streamTools != null
+            if (capturing || VrSession.streamAxes.owns(event.deviceId)) {
+                val position = if (event.actionMasked == MotionEvent.ACTION_CANCEL) VrAxisPosition.NEUTRAL
+                else activity.vrAxisPosition(event) ?: VrAxisPosition.of(
+                    // Fallback for events with no attached Android input device.
+                    event.getAxisValue(VrKeys.AXIS_X), event.getAxisValue(VrKeys.AXIS_Y),
+                    event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ),
+                    event.getAxisValue(MotionEvent.AXIS_BRAKE), event.getAxisValue(MotionEvent.AXIS_GAS),
+                    0f, 0f, 0f, event.getAxisValue(VrKeys.AXIS_HAT_X), event.getAxisValue(VrKeys.AXIS_HAT_Y))
+                if (VrSession.streamAxes.consumeTail(event.deviceId, position, capturing, event.eventTime)) return true
+            }
         }
         // A stream (including its START wheel) consumes real stick and HAT state.
         // Its native game menu also owns its axis navigation, so keep both paths.

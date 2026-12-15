@@ -32,6 +32,29 @@ class VrMenuHoldAndEnvironmentTest {
     }
 
     @Test
+    fun disconnectCancelsPendingMenuAndPreservesReleaseOwnership() {
+        for (opener in listOf(VrKeys.BUTTON_MODE, VrKeys.BUTTON_SELECT)) {
+            val router = VrGamepadRouter().apply { vrEnabled = true }
+            fun key(code: Int, action: Int, at: Long) =
+                router.onKey(code, action, true, deviceId = 1, downTime = at)
+            // START reaches the game before SELECT completes the chord. MODE arms alone.
+            val forwarded = if (opener == VrKeys.BUTTON_SELECT) VrKeys.BUTTON_START else VrKeys.BUTTON_X
+            assertEquals(VrGamepadRouter.Command.PassThrough, key(forwarded, VrKeys.ACTION_DOWN, 1000L))
+            assertEquals(VrGamepadRouter.Command.ArmMenuHold, key(opener, VrKeys.ACTION_DOWN, 1001L))
+            var canceled = false
+            router.cancelStreamMenuHold { canceled = true }
+            assertTrue(canceled)
+            assertFalse(router.isMenuHoldArmed())
+            assertNull(router.onMenuHoldElapsed())
+            assertEquals(VrGamepadRouter.Command.Consumed, key(opener, VrKeys.ACTION_UP, 1001L))
+            assertEquals(VrGamepadRouter.Command.PassThrough, key(forwarded, VrKeys.ACTION_UP, 1000L))
+
+            assertEquals(VrGamepadRouter.Command.ArmMenuHold, key(VrKeys.BUTTON_MODE, VrKeys.ACTION_DOWN, 2000L))
+            assertEquals(VrGamepadRouter.Command.TogglePanel, router.onMenuHoldElapsed())
+        }
+    }
+
+    @Test
     fun startAndSelectHeldQueriesTrackPhysicalState() {
         val router = VrGamepadRouter().apply { vrEnabled = true }
         assertFalse(router.isStartHeld())

@@ -170,11 +170,11 @@ class VrStreamPageRuntimeTest {
                     assertEquals(captured, VrInputDispatcher.dispatchKey(game, event, false, state, ::deliver))
                 }
             }
-            fun stick(deflection: Float, device: Int = pad): Boolean {
+            fun stick(deflection: Float, device: Int = pad, axis: Int = MotionEvent.AXIS_X): Boolean {
                 val at = time++
                 val event = MotionEvent.obtain(at, at, MotionEvent.ACTION_MOVE, 1,
                     arrayOf(MotionEvent.PointerProperties().apply { id = 0 }),
-                    arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_X, deflection) }),
+                    arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(axis, deflection) }),
                     0, 0, 1f, 1f, device, 0, InputDevice.SOURCE_JOYSTICK, 0)
                 return try {
                     VrInputDispatcher.dispatchMotion(game, event, false, state, ::deliver)
@@ -205,13 +205,24 @@ class VrStreamPageRuntimeTest {
                 tap(VrKeys.BUTTON_A)
                 assertEquals(VrKeyboard.Mode.OFF, keyboard.mode(VrKeyboard.Modifier.SHIFT))
 
+                // Two other pads have non-navigation controls held when the keyboard closes.
+                assertTrue(stick(.8f, pad + 2, MotionEvent.AXIS_Z))
+                assertTrue(stick(.9f, pad + 3, MotionEvent.AXIS_GAS))
                 owner.set(VrSession, null)
                 tap(VrKeys.BUTTON_B)
                 assertFalse(VrSession.panelOpen)
                 assertNull(VrSession.streamTools)
                 assertTrue(forwarded.isEmpty())
                 assertTrue(stick(.8f))
+                assertTrue(stick(.15f))
+                assertTrue(stick(.12f))
                 assertFalse(stick(1f, pad + 1))
+                assertTrue(stick(.4f, pad + 2, MotionEvent.AXIS_Z))
+                assertTrue(stick(.3f, pad + 3, MotionEvent.AXIS_GAS))
+                assertTrue(stick(0f, pad + 2))
+                assertTrue(stick(0f, pad + 3))
+                assertFalse(stick(.6f, pad + 2, MotionEvent.AXIS_Z))
+                assertFalse(stick(.6f, pad + 3, MotionEvent.AXIS_GAS))
                 assertTrue(stick(0f))
                 assertFalse(stick(1f))
                 tap(VrKeys.BUTTON_A, captured = false)

@@ -2018,6 +2018,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     internal fun hasNativeGameMenu(): Boolean = activeGameMenu?.isShowing() == true
 
+    internal fun vrAxisPosition(event: MotionEvent) =
+        if (::controllerHandler.isInitialized) controllerHandler.vrAxisPosition(event) else null
+
     internal fun onVrPanelChanged(open: Boolean) {
         if (::controllerHandler.isInitialized) controllerHandler.onVrPanelChanged(open)
     }

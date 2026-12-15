@@ -14,9 +14,10 @@ class VrDriverSnapshotRouterTest {
         var consume: (Int, Int, Boolean) -> Boolean = { _, _, _ -> open }
         fun update(buttons: Int, source: Int = Int.MIN_VALUE + 7, time: Long = 1000L,
                    leftX: Float = 0f, leftY: Float = 0f, rightX: Float = 0f,
-                   rightY: Float = 0f, lt: Float = 0f, rt: Float = 0f) =
-            mapper.update(source, buttons, leftX, leftY, rightX, rightY, lt, rt,
-                time, 0.2f, 100L, { open }) { key, action, repeated ->
+                   rightY: Float = 0f, lt: Float = 0f, rt: Float = 0f, radius: Float = .07f) =
+            mapper.update(source, buttons,
+                VrAxisPosition.of(leftX, leftY, rightX, rightY, lt, rt, radius, radius, .13f),
+                time, 100L, { open }) { key, action, repeated ->
                 events += Triple(key, action, repeated)
                 consume(key, action, repeated)
             }
@@ -57,6 +58,32 @@ class VrDriverSnapshotRouterTest {
         assertTrue(f.update(0).captured) // last suppressed neutral snapshot
         assertFalse(f.update(0).captured)
         assertEquals(ControllerPacket.A_FLAG, f.update(ControllerPacket.A_FLAG).hostButtons)
+    }
+
+    @Test
+    fun slowReleaseUsesBothGameStickRadiiAndTriggerDeadzone() {
+        val f = Fixture().apply { open = true }
+        assertTrue(f.update(0, leftX = 1f).captured)
+        f.open = false
+        // All are below the default 18% VR repeat threshold, but still live host input.
+        assertTrue(f.update(0, leftX = .15f).captured)
+        assertTrue(f.update(0, leftX = .12f).captured)
+        assertTrue(f.update(0, leftX = .06f, leftY = .06f).captured)
+        assertTrue(f.update(0, rightX = -.06f, rightY = .06f).captured)
+        assertTrue(f.update(0, lt = .15f).captured)
+        assertTrue(f.update(0, rt = .16f).captured)
+        assertTrue(f.update(0, rightX = .07f, rt = .13f).captured)
+        assertFalse(f.update(ControllerPacket.A_FLAG).captured)
+    }
+
+    @Test
+    fun zeroDeadzoneDriftDoesNotTrapUsbButtonsAfterClosing() {
+        val f = Fixture().apply { open = true }
+        f.update(ControllerPacket.B_FLAG)
+        f.open = false
+        assertTrue(f.update(0, time = 1000L, rightY = .01f, radius = 0f).captured)
+        assertTrue(f.update(0, time = 1250L, rightY = .01f, radius = 0f).captured)
+        assertFalse(f.update(ControllerPacket.A_FLAG, time = 1270L, rightY = .01f, radius = 0f).captured)
     }
 
     @Test

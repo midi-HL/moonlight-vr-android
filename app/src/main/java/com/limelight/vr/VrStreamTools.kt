@@ -45,15 +45,66 @@ internal class VrStreamTools {
     }
 }
 
-/** A partially released Android stick must not become the first host input after closing. */
-internal class VrAxisOwnership {
-    private val held = HashSet<Int>()
+/** Describe the calibrated input a host would see, independently of the menu's repeat threshold. */
+internal enum class VrAxisPosition {
+    NEUTRAL, DRIFT, ACTIVE;
 
-    fun consumeTail(deviceId: Int, active: Boolean, capturing: Boolean): Boolean {
-        val owned = deviceId in held
-        if (!active) held.remove(deviceId) else if (capturing) held.add(deviceId)
-        return !capturing && owned
+    companion object {
+        fun of(
+            leftX: Float, leftY: Float, rightX: Float, rightY: Float,
+            leftTrigger: Float, rightTrigger: Float,
+            leftRadius: Float, rightRadius: Float, triggerDeadzone: Float,
+            hatX: Float = 0f, hatY: Float = 0f,
+        ): VrAxisPosition {
+            if (kotlin.math.abs(hatX) > .5f || kotlin.math.abs(hatY) > .5f ||
+                leftTrigger > triggerDeadzone || rightTrigger > triggerDeadzone) return ACTIVE
+            val left = leftX.toDouble() * leftX + leftY.toDouble() * leftY
+            val right = rightX.toDouble() * rightX + rightY.toDouble() * rightY
+            if (left <= leftRadius.toDouble() * leftRadius && right <= rightRadius.toDouble() * rightRadius) {
+                return NEUTRAL
+            }
+            // A zero deadzone can leave a controller reporting tiny offsets forever.
+            return if (maxOf(left, right) <= 0.04 * 0.04) DRIFT else ACTIVE
+        }
+    }
+}
+
+internal class VrAxisRelease {
+    private var driftSince: Long? = null
+
+    // Edge-only devices can go silent at a small offset. Their next fresh push must work.
+    fun settled(timeMs: Long) = driftSince?.let { timeMs - it >= 250L } == true
+    fun reset() { driftSince = null }
+
+    fun centered(position: VrAxisPosition, timeMs: Long): Boolean {
+        if (position != VrAxisPosition.DRIFT) {
+            driftSince = null
+            return position == VrAxisPosition.NEUTRAL
+        }
+        if (driftSince == null) driftSince = timeMs
+        return settled(timeMs)
+    }
+}
+
+/** Consume the return to center as well as the tail, scoped to the pad that navigated. */
+internal class VrAxisOwnership {
+    private val held = mutableMapOf<Int, VrAxisRelease>()
+
+    fun owns(deviceId: Int) = deviceId in held
+
+    fun consumeTail(deviceId: Int, position: VrAxisPosition, capturing: Boolean, timeMs: Long): Boolean {
+        val release = held[deviceId] ?: run {
+            if (!capturing || position != VrAxisPosition.ACTIVE) return false
+            VrAxisRelease().also { held[deviceId] = it }
+        }
+        if (!capturing && release.settled(timeMs) && position == VrAxisPosition.ACTIVE) {
+            held.remove(deviceId)
+            return false
+        }
+        if (release.centered(position, timeMs)) held.remove(deviceId)
+        return !capturing
     }
 
+    fun forget(deviceId: Int) { held.remove(deviceId) }
     fun clear() = held.clear()
 }
