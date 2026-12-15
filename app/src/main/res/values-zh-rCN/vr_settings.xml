@@ -3,7 +3,9 @@
     <!-- VR whole-window projection -->
     <string name="category_vr">VR 视图（全界面）</string>
     <string name="title_vr_enabled">启用 VR 视图</string>
-    <string name="summary_vr_enabled">主页面、设置页、弹窗和串流画面全部投影到双目 VR 空间；也可用手柄 L1+R1 随时进入</string>
+    <string name="summary_vr_enabled">同时按 L1 + R1 进入双目 VR。串流中长按 START + SELECT 或 MODE 打开控制栏，按 A 进入 VR 键盘。</string>
+    <string name="summary_vr_environment">在各页面的 VR 幕布后方显示背景环境</string>
+    <string name="summary_vr_environment_style">0 黄昏地平线，1 深空，2 极简网格</string>
     <string name="title_vr_scale">幕布大小</string>
     <string name="summary_vr_scale">调整 VR 空间中整块 2D 窗口的视觉尺寸</string>
     <string name="title_vr_distance">幕布距离</string>

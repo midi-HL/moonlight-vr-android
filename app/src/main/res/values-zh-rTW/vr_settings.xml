@@ -2,7 +2,9 @@
 <resources>
     <string name="category_vr">VR 視圖（全介面）</string>
     <string name="title_vr_enabled">啟用 VR 視圖</string>
-    <string name="summary_vr_enabled">將主頁面、設定、對話方塊和串流投影到雙目影院；按住手把 L1 + R1 即可進入。</string>
+    <string name="summary_vr_enabled">同時按下 L1 + R1 進入雙眼 VR。串流時長按 START + SELECT 或 MODE 開啟控制列，再按 A 開啟 VR 鍵盤。</string>
+    <string name="summary_vr_environment">在各頁面的 VR 幕布後方顯示背景環境</string>
+    <string name="summary_vr_environment_style">0 黃昏地平線，1 深空，2 極簡網格</string>
     <string name="title_vr_scale">螢幕大小</string>
     <string name="summary_vr_scale">調整影院中虛擬螢幕的視覺尺寸</string>
     <string name="title_vr_distance">螢幕距離</string>

@@ -2,7 +2,9 @@
 <resources>
     <string name="category_vr">VR · Все экраны</string>
     <string name="title_vr_enabled">Включить режим VR</string>
-    <string name="summary_vr_enabled">Показывать главный экран, настройки, диалоги и трансляцию в стереокинотеатре. Для входа удерживайте L1 + R1.</string>
+    <string name="summary_vr_enabled">Нажмите L1 + R1 для входа в VR. Во время трансляции в VR удерживайте START + SELECT или MODE, чтобы открыть панель. Нажмите A для вызова клавиатуры VR.</string>
+    <string name="summary_vr_environment">Показывать фон за виртуальным экраном во всех разделах приложения</string>
+    <string name="summary_vr_environment_style">0 Сумерки, 1 Космос, 2 Сетка</string>
     <string name="title_vr_scale">Размер экрана</string>
     <string name="summary_vr_scale">Размер виртуального экрана в кинотеатре</string>
     <string name="title_vr_distance">Расстояние до экрана</string>

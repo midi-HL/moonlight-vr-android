@@ -1360,7 +1360,7 @@
     </PreferenceCategory>
 
     <!-- VR 整窗投影：所有 2D 界面（含主页面）都能在头显里运行并用手柄操作。
-         长按 START+SELECT 或 MODE 可在串流过程中直接唤出同一份设置的快捷面板。 -->
+         串流中长按 START+SELECT 或 MODE 打开控制栏，通过快捷设置调整同一份偏好。 -->
     <PreferenceCategory android:title="@string/category_vr"
         android:key="category_vr"
         android:order="15"
@@ -1506,13 +1506,13 @@
             android:defaultValue="false" />
         <CheckBoxPreference
             android:key="vr_environment"
-            android:title="VR background environment"
-            android:summary="SteamVR-style scene behind the panel on every screen"
+            android:title="@string/vr_tool_environment"
+            android:summary="@string/summary_vr_environment"
             android:defaultValue="true" />
         <com.limelight.preferences.SeekBarPreference
             android:key="vr_environment_style"
-            android:title="VR background style"
-            android:summary="0 = dusk horizon, 1 = deep space, 2 = minimal grid"
+            android:title="@string/vr_tool_style"
+            android:summary="@string/summary_vr_environment_style"
             android:defaultValue="0"
             seekbar:min="0"
             android:max="2"
