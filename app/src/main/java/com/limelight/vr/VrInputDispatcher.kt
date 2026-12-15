@@ -290,6 +290,15 @@ object VrInputDispatcher {
         // A mouse can move while an edge-only gamepad is held. Unrelated input must not
         // discard the pad's last state: it may not produce another event until released.
         if (!VrGamepadRouter.isGamepad(event.source)) return false
+        if (activity is Game && (event.actionMasked == MotionEvent.ACTION_MOVE ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+            val active = event.actionMasked == MotionEvent.ACTION_MOVE &&
+                (kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_X)) > VrSession.settings.gamepadDeadZone ||
+                    kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_Y)) > VrSession.settings.gamepadDeadZone ||
+                    kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_HAT_X)) > 0.5f ||
+                    kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_HAT_Y)) > 0.5f)
+            if (VrSession.streamAxes.consumeTail(event.deviceId, active, VrSession.streamTools != null)) return true
+        }
         // A stream (including its START wheel) consumes real stick and HAT state.
         // Its native game menu also owns its axis navigation, so keep both paths.
         if (!VrSession.panelOpen && activity is Game && (!inDialog || activity.hasNativeGameMenu())) {

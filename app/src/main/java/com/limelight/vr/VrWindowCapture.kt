@@ -88,6 +88,14 @@ class VrWindowCapture(
     fun returnScene(bitmap: Bitmap) = sceneFrames.giveBack(bitmap)
     fun returnPanel(bitmap: Bitmap) = panelFrames.giveBack(bitmap)
 
+    /** A transient GL error needs a fresh image even if the selected key did not change.
+     * Invalidate on main and leave the normal capture tick in charge of pacing retries. */
+    internal fun retryPanel(generation: Long) {
+        handler.post {
+            if (!stopped && lastPanelGeneration == generation) lastPanelSettings = null
+        }
+    }
+
     private fun captureScene(width: Int, height: Int) {
         val scale = minOf(1f, MAX_SCENE_EDGE.toFloat() / maxOf(width, height))
         val bitmap = sceneFrames.obtain((width * scale).roundToInt().coerceAtLeast(1),
@@ -152,8 +160,8 @@ class VrWindowCapture(
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, PorterDuff.Mode.CLEAR)
         when (state.tool) {
-            VrTool.DOCK -> panel.drawDock(canvas, VrSession.dockAction)
-            VrTool.KEYBOARD -> panel.drawKeyboard(canvas, checkNotNull(VrSession.keyboard))
+            VrTool.DOCK -> panel.drawDock(canvas, checkNotNull(VrSession.streamTools).dockAction)
+            VrTool.KEYBOARD -> panel.drawKeyboard(canvas, checkNotNull(VrSession.streamTools?.keyboard))
             VrTool.SETTINGS -> panel.drawStreamSettings(canvas, settings, index, editing)
             null -> {
                 panel.layoutFor(width, height)

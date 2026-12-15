@@ -187,6 +187,7 @@ class VrTheaterRenderer(
     private var lastDistance = -1f
     private var lastCurvature = -1f
     private var lastVerticalFlip: Boolean? = null
+    private var lastTracking = false
     private var meshDirty = true
     private var frameSettings = VrSession.settings
     private var frameTool: VrTool? = null
@@ -229,6 +230,7 @@ class VrTheaterRenderer(
         uploadedPanelGeneration = -1L
         vertexCount = 0
         videoVertexCount = 0
+        meshDirty = true
         whiteTex = 0
         loggedFirstFrame = false
         loggedBitmapUploadError = false
@@ -372,13 +374,16 @@ class VrTheaterRenderer(
 
     override fun onDrawEye(eye: CardboardView.Eye) {
         val s = frameSettings
+        val tracking = s.headTrackingEnabled && hasHeadPose
         if (s.screenScale != lastScale || s.screenDistanceMeters != lastDistance ||
-            s.curvature != lastCurvature || s.verticalFlip != lastVerticalFlip) meshDirty = true
-        if (meshDirty && textureWidth > 0) rebuildMesh(textureWidth.toFloat() / textureHeight.toFloat())
-        if (textureWidth == 0 && frameTool != null && toolLayout == null) {
-            // A hardware-only window bitmap can fail capture before our first UI upload.
-            placeTool(VrScreenGeometry.build(s.screenScale, s.screenDistanceMeters, 0f,
-                s.curvature, VrScreenGeometry.DEFAULT_ASPECT))
+            s.curvature != lastCurvature || s.verticalFlip != lastVerticalFlip ||
+            (frameTool != null && tracking != lastTracking)) meshDirty = true
+        if (meshDirty && (textureWidth > 0 || frameTool != null || hasVideoFrame)) {
+            // A hardware-only window can fail capture before our first UI upload.
+            val aspect = if (textureWidth > 0) textureWidth.toFloat() / textureHeight
+                else VrScreenGeometry.DEFAULT_ASPECT
+            lastTracking = tracking
+            rebuildMesh(aspect)
         }
         val eyeFromHead = eye.getEyeFromHead()
         val projection = eye.getPerspective(0.1f, 100f)
@@ -389,7 +394,6 @@ class VrTheaterRenderer(
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        val tracking = s.headTrackingEnabled && hasHeadPose
         val head = if (tracking) VrHeadPose.viewRotationInto(
             headRotation, headQuaternion, centerQuaternion, s.headTrackingSensitivity,
             relativeQuaternionScratch,
@@ -414,7 +418,7 @@ class VrTheaterRenderer(
                     GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTextureId, videoPositionBuffer,
                     videoTexCoordBuffer, videoVertexCount, stMatrix)
             }
-            if (panelProgram != null) {
+            if (panelProgram != null && textureWidth > 0) {
                 enableBitmapBlending()
                 drawQuad(panelProgram, mvpMatrix, s.brightness, GLES20.GL_TEXTURE_2D, panelTextureId,
                     positionBuffer, texCoordBuffer, vertexCount)
@@ -508,7 +512,15 @@ class VrTheaterRenderer(
     private fun uploadQuickPanel(frame: VrPanelCaptureFrame) {
         val bitmap = frame.bitmap
         val changed = bitmap.width != quickPanelTextureWidth || bitmap.height != quickPanelTextureHeight
-        if (!uploadBitmap(quickPanelTextureId, bitmap, changed)) return
+        if (!uploadBitmap(quickPanelTextureId, bitmap, changed)) {
+            // The control image is cached until input changes. Invalidate even a matching
+            // generation so a failed highlight update cannot leave the user typing blind.
+            hasQuickPanelFrame = false
+            quickPanelTextureWidth = 0
+            quickPanelTextureHeight = 0
+            capture.retryPanel(frame.generation)
+            return
+        }
         if (changed) {
             quickPanelTextureWidth = bitmap.width
             quickPanelTextureHeight = bitmap.height
@@ -548,8 +560,10 @@ class VrTheaterRenderer(
 
     private fun rebuildMesh(aspect: Float) {
         val s = frameSettings
+        val scale = if (frameTool != null) VrToolGeometry.scaleForTools(s, aspect, lastTracking)
+            else s.screenScale
         val mesh = VrScreenGeometry.build(
-            scale = s.screenScale,
+            scale = scale,
             distance = s.screenDistanceMeters,
             verticalOffset = 0f,
             curvature = s.curvature,
@@ -567,7 +581,7 @@ class VrTheaterRenderer(
         texCoordBuffer = direct(mesh.texCoords)
         if (isVideoHost) {
             val videoMesh = VrScreenGeometry.buildFittedVideo(
-                scale = s.screenScale,
+                scale = scale,
                 distance = s.screenDistanceMeters,
                 curvature = s.curvature,
                 sceneAspect = aspect,
@@ -648,6 +662,12 @@ class VrTheaterRenderer(
         whiteTex = 0
         panel?.let { GLES20.glDeleteProgram(it.program) }
         video?.let { GLES20.glDeleteProgram(it.program) }
+        if (envProgram != 0) GLES20.glDeleteProgram(envProgram)
+        envProgram = 0
+        envNdc = -1
+        envProj = -1
+        envHeadInv = -1
+        envStyle = -1
         panelTextureId = 0
         quickPanelTextureId = 0
         videoTextureId = 0

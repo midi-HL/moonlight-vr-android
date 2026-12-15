@@ -92,6 +92,50 @@ class VrToolGeometryTest {
     }
 
     @Test
+    fun withoutHeadTrackingTheScreenCenterAndAllToolCornersFitTheNominalV2Field() {
+        for (aspect in aspects) for (distance in distances) for (curve in listOf(0f, .5f, 1f)) {
+            for (scale in scales) {
+                val settings = VrSettings.DEFAULT.copy(screenScale = scale, screenDistanceMeters = distance,
+                    curvature = curve, headTrackingEnabled = false)
+                val fitted = VrToolGeometry.scaleForTools(settings, aspect, tracking = false)
+                assertTrue(fitted > 0f && fitted <= scale)
+                val screen = VrScreenGeometry.build(fitted, distance, 0f, curve, aspect)
+                for (dock in listOf(false, true)) {
+                    val layout = VrToolGeometry.build(screen, dock)
+                    val view = VrMatrix4.rotation(1f, 0f, 0f, layout.lift)
+                    val screenCenter = floatArrayOf(0f, 0f, -distance)
+                    val elevation = -pitches(screenCenter, view).single()
+                    assertTrue(elevation <= 30.001)
+                    if (fitted < scale && !dock) assertEquals(30.0, elevation, 0.001)
+                    val tool = pitches(layout.positions, view)
+                    assertTrue(tool.min() > 0.0)
+                    assertEquals(3.0, tool.min() - pitches(screen.positions, view).max(), 0.001)
+                    // Check the radial angle at each corner, including both eye offsets. The
+                    // SDK's 50° projection cap alone does not guarantee optical visibility.
+                    val offset = VrViewerProfile.MAX_IPD / 2000f
+                    for (eye in listOf(-offset, offset)) for (i in layout.positions.indices step 3) {
+                        val point = layout.positions
+                        val y = view[5] * point[i + 1] + view[9] * point[i + 2]
+                        val z = view[6] * point[i + 1] + view[10] * point[i + 2]
+                        assertTrue(degrees(atan2(hypot(point[i] - eye, y), -z)) < 40.0)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun toolFittingLeavesNormalScreensAndTrackedStreamsAtTheRequestedScale() {
+        val defaults = VrSettings.DEFAULT
+        assertEquals(defaults.screenScale,
+            VrToolGeometry.scaleForTools(defaults, 16f / 9, tracking = false), 0f)
+        val largest = defaults.copy(screenScale = VrSettings.MAX_SCALE,
+            screenDistanceMeters = VrSettings.MIN_DISTANCE, curvature = 1f)
+        assertTrue(VrToolGeometry.scaleForTools(largest, 4f / 3, tracking = false) < largest.screenScale)
+        assertEquals(VrSettings.MAX_SCALE, VrToolGeometry.scaleForTools(largest, 4f / 3, tracking = true), 0f)
+    }
+
+    @Test
     fun normalHeadTrackingDoesNotShiftAnAlreadyReachableScreen() {
         val screen = VrScreenGeometry.build(1f, 2.2f, 0f, 0f, 16f / 9)
         for (dock in listOf(false, true)) {

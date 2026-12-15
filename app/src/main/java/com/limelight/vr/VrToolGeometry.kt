@@ -12,8 +12,25 @@ internal object VrToolGeometry {
     const val WIDTH_PX = 1500
     const val HEIGHT_PX = 600
     const val DOCK_HEIGHT_PX = 300
+    private const val REST_PITCH_DEGREES = 17.0
     private val halfWidth = DISTANCE * tan(Math.toRadians(26.0)).toFloat()
     private val gap = Math.toRadians(3.0).toFloat()
+    // Leave the central portion of the screen visible in the V2's nominal 40° half field.
+    // Use the taller tool for the entire session so switching to the keyboard never resizes video.
+    private val maxBottomSlope = tan(Math.toRadians(30.0 + REST_PITCH_DEGREES).toFloat() -
+        gap - atan(halfWidth * HEIGHT_PX / WIDTH_PX / DISTANCE))
+
+    /** Temporary scene scale while a tool is open. The saved screen size is untouched. */
+    fun scaleForTools(settings: VrSettings, aspect: Float, tracking: Boolean): Float {
+        if (tracking) return settings.screenScale
+        val ratio = aspect.takeIf { it.isFinite() && it > 0f } ?: VrScreenGeometry.DEFAULT_ASPECT
+        val bend = settings.curvature.coerceIn(0f, 1f) * VrScreenGeometry.MAX_BEND_RADIANS
+        // The closest corners on the curved screen advance by halfWidth * advance.
+        // Solve (halfWidth / ratio) / (distance - halfWidth * advance) <= maxBottomSlope.
+        val advance = if (bend > 1e-5f) (1f - cos(bend)) / bend else 0f
+        val maxHalfWidth = settings.screenDistanceMeters / (1f / (ratio * maxBottomSlope) + advance)
+        return minOf(settings.screenScale, maxHalfWidth / VrScreenGeometry.halfWidth(1f))
+    }
 
     data class Layout(val positions: FloatArray, val pitch: Float, val halfHeightAngle: Float) {
         // Without a pose, rotate the entire scene up just enough to reach the controls.
@@ -21,7 +38,7 @@ internal object VrToolGeometry {
 
         // At low sensitivity, even a full head tilt may never bring the bottom row into view.
         fun liftFor(sensitivity: Float): Float {
-            val target = 17.0 + 18.0 * sensitivity.coerceIn(0f, 1f)
+            val target = REST_PITCH_DEGREES + 18.0 * sensitivity.coerceIn(0f, 1f)
             return (pitch - Math.toRadians(target).toFloat()).coerceAtLeast(0f)
         }
     }

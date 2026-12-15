@@ -113,6 +113,10 @@ class VrPanelFrameRuntimeTest {
                     assertTrue("The matching cycle's bitmap appears when its frame snapshot opens",
                         output.isQuickPanelFrameVisible())
                     assertTrue("Opening the next frame must not require changing an option", panelFrame.getBoolean(output))
+                    val environmentProgram = VrTheaterRenderer::class.java.getDeclaredField("envProgram")
+                        .apply { isAccessible = true }
+                    assertTrue("The test GL context linked the environment shader",
+                        environmentProgram.getInt(output) != 0)
 
                     val oldGeneration = uploadedGeneration.getLong(output)
                     var reopenedGeneration = 0L
@@ -128,7 +132,12 @@ class VrPanelFrameRuntimeTest {
                             output.isQuickPanelFrameVisible())
                         assertEquals(oldGeneration, uploadedGeneration.getLong(output))
                     }
-                } finally { output.release() }
+                } finally {
+                    output.release()
+                    assertEquals("Explicit release drops the environment program handle", 0,
+                        VrTheaterRenderer::class.java.getDeclaredField("envProgram")
+                            .apply { isAccessible = true }.getInt(output))
+                }
             }
         } finally {
             instrumentation.runOnMainSync {

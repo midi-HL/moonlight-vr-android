@@ -2,6 +2,18 @@
 
 ## 2026-12-15 串流 VR 工具和键盘
 
+### 00:15 +08 接续恢复
+
+恢复核验：HEAD 为 b5f5af62b8200be6125882f7783ab8ddfc759d61，分支 vr/background-and-menu-fix；18 个未提交路径待审。远端仍在 2e412752e203496720c31d635e0c80ef0859c803，最近 Actions 49289699425 仅覆盖此旧提交。本次恢复时确认上一轮文档和概念附件复制操作已落盘；没有推送、触发 Actions、发布、安装或发送消息。
+
+本轮审查修复 shader 释放和编译失败清理，面板纹理上传失败重试，以及无头追极端大幕临时缩幕。生产 VrInputDispatcher 的 detached 测试、几何视场测试和测试 GL shader 释放断言已落盘。七页 PDF/索引已准备且均小于 1 MB。对应证据与限制记于外层 vr-result.md。
+
+设备不自行启动/多开。需要模拟器时先告知辰星，由他安排，再按 ~/workspace/emulator.lock 排队后台 SSH。未做本地 Gradle/JVM/Lint/构建。真实头显、物理手柄和串流体验仍待验收。
+
+静态 XML、五种资源目录和 SHA256 清单核对通过，且不存在旧 VrSession 键盘字段引用。下一步：完成全部 diff/静态自审 → 提交并确认远端状态 → 推送目标 fork 分支 → 查匹配 headSha 的完整 Actions 与 APK → 通过回归后分区审查全仓库 → 最终修复与 Actions → Release/下载回核/交付报告和旧产物清单 → 需要设备时告知用户后再操作。
+
+原修复的本地 1be3ead8 和远端 2e412752源码树均为 f5d34f45889d3c192f9458e28813c92bf60459a3。原本地提交保留在 vr/local-keyboard-base-1be3ead8，本轮基于交付分支 vr/background-and-menu-fix 的远端版本开发。版本名仍为 12.15.0-vr.20261214，review 版本码仅从 121500004 递增到 121500005。
+
 原修复的本地 1be3ead8 和远端 2e412752 源码树均为 f5d34f45889d3c192f9458e28813c92bf60459a3。原本地提交保留在 vr/local-keyboard-base-1be3ead8，本轮基于交付分支 vr/background-and-menu-fix 的远端版本开发。版本名仍为 12.15.0-vr.20261214，review 版本码仅从 121500004 递增到 121500005。
 
 本轮明确恢复独立 VR 键盘，仍禁用本机 IME。形态与核实依据见 docs/vr/stream-tools.md，先完成概念图再按图 01 至 04 实现。手柄长按进入控制栏，键盘、设置互斥。发键走 KeyboardInputHandler，已补纯 JVM 与不启动界面的安卓回归。源码审查中，下一步核对回中隔离、2D 离屏手柄场景和 Actions。仅 Actions 运行构建、JVM、lint。设备须先独占外层模拟器锁，只用后台 SSH 操作已运行的实例，不打开窗口。最终 SHA、运行与验收记录在外层 vr-result.md。

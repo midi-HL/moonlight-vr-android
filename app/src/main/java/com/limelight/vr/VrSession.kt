@@ -63,10 +63,9 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     internal data class PanelState(val open: Boolean, val generation: Long, val tool: VrTool? = null)
 
     // Mutable input stays on main. GL reads only the immutable mode/generation snapshot.
-    internal var keyboard: VrKeyboard? = null
+    internal var streamTools: VrStreamTools? = null
         private set
-    internal var dockAction = VrDockAction.KEYBOARD
-        private set
+    internal val streamAxes = VrAxisOwnership()
 
     @Volatile private var panelState = PanelState(open = false, generation = 0L)
     val panelOpen: Boolean get() = panelState.open
@@ -140,6 +139,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         router.repeatMs = clean.menuRepeatMs
         if (wasEnabled && !enabled) {
             VrInputDispatcher.cancelNativeWindows()
+            streamAxes.clear()
             setPanelOpen(false)
             restoreAllWindows()
         }
@@ -219,67 +219,46 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         router.resetAxisHold()
         if (value) driverSnapshots.beginCapture()
         if (!value) selectedIndex = 0
-        keyboard = null
-        dockAction = VrDockAction.KEYBOARD
-        val tool = if (value && enabled && (activeActivity as? Game)?.connected == true) VrTool.DOCK else null
-        panelState = PanelState(value, if (value) previous.generation + 1L else previous.generation, tool)
+        streamTools = if (value && enabled && (activeActivity as? Game)?.connected == true) VrStreamTools() else null
+        panelState = PanelState(value, if (value) previous.generation + 1L else previous.generation, streamTools?.tool)
         (activeActivity as? com.limelight.Game)?.onVrPanelChanged(value)
         refreshHosts()
     }
 
     internal fun onStreamStopped(game: Game) {
-        if (activeActivity === game && panelState.tool != null) setPanelOpen(false)
-    }
-
-    private fun showTool(tool: VrTool) {
-        // Keep Android/USB capture continuous, including the A release that opens the keyboard.
-        VrInputDispatcher.cancelNativeWindows()
-        router.resetAxisHold()
-        keyboard = if (tool == VrTool.KEYBOARD) VrKeyboard() else null
-        panelState = PanelState(true, panelState.generation + 1L, tool)
-        onWindowDirty?.invoke()
+        if (activeActivity !== game) return
+        streamAxes.clear()
+        if (streamTools != null) setPanelOpen(false)
     }
 
     private fun navigateTool(dx: Int, dy: Int) {
-        when (panelState.tool) {
-            VrTool.DOCK -> {
-                val actions = VrDockAction.entries
-                dockAction = actions[(dockAction.ordinal + dx + dy).mod(actions.size)]
-            }
-            VrTool.KEYBOARD -> keyboard?.move(dx, dy)
-            else -> {
-                if (dy != 0) setSelectedIndex(selectedIndex + dy) else adjustSelected(dx)
-                return
-            }
+        val tools = streamTools
+        if (tools == null || tools.tool == VrTool.SETTINGS) {
+            if (dy != 0) setSelectedIndex(selectedIndex + dy) else adjustSelected(dx)
+            return
         }
+        tools.move(dx, dy)
         onWindowDirty?.invoke()
     }
 
     private fun confirmTool() {
+        val tools = streamTools ?: return
         val game = activeActivity as? Game
         if (game == null || !game.connected || game.isFinishing || game.isDestroyed) {
             setPanelOpen(false)
             return
         }
-        val keys = keyboard
-        if (keys != null) {
-            if (keys.selected.code == VrKeyboard.CLOSE) {
-                setPanelOpen(false)
-                return
-            }
-            keys.confirm()?.let { game.keyboardInputHandler.typeVrStroke(it) }
-            onWindowDirty?.invoke()
+        if (tools.confirm({ game.keyboardInputHandler.typeVrStroke(it) }, { onRecenter?.invoke() })) {
+            setPanelOpen(false)
             return
         }
-        when (dockAction) {
-            VrDockAction.RESUME -> setPanelOpen(false)
-            VrDockAction.KEYBOARD -> showTool(VrTool.KEYBOARD)
-            VrDockAction.SETTINGS -> showTool(VrTool.SETTINGS)
-            VrDockAction.RECENTER -> {
-                onRecenter?.invoke()
-                setPanelOpen(false)
-            }
+        if (tools.tool != panelState.tool) {
+            // Keep Android/USB capture continuous, including the A release that opens the keyboard.
+            VrInputDispatcher.cancelNativeWindows()
+            router.resetAxisHold()
+            panelState = PanelState(true, panelState.generation + 1L, tools.tool)
         }
+        onWindowDirty?.invoke()
     }
 
     fun setSelectedIndex(index: Int) {
@@ -722,6 +701,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     }
 
     private fun cancelPendingInput() {
+        streamAxes.clear()
         onWindowInputCanceled()
         cancelHold()
         router.reset()
