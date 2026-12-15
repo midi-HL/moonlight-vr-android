@@ -18,7 +18,7 @@
 
 Release `vr-review-20261214-e2c74ea741ce` 已发布到 `midi-HL/moonlight-vr-android`，标签对象 SHA 与 targetCommitish 均核实为上述完整 SHA。6 个附件已重新下载逐一核对哈希。发布 URL 见外层 `vr-result.md`。主 APK SHA-256 为 `e5c28936ade1cbcf3a0b7d792325a6c757186bb61eb55eb43dac7581aa2f20b7`，测试 APK 为 `7e490337503a64fa69b8865527124d189e9051827a5a7dd08a6c484f21c88425`。证书 SHA-256 为 `51ac52712d2eb224f4d6f8a3c71804d41353ab0c05178d0d22d9dd8a2f4b2ffa`。
 
-交付目录 `../deliveries/Moonlight VR 12.15.0-vr.20261214/` 包含主 APK、单独的 androidTest APK、7 页概念 PDF、索引图、结果说明、验证收据和 SHA256SUMS。所有交付附件均低于 1 MB，主 APK 除外。Telegram 已向核实的 `@Edwin_hlcx` 私聊发送 APK、结果文档、PDF 和索引图，发送回执记录于 `../audit-vr-20261215/telegram-send.json`。
+交付目录 `../deliveries/Moonlight VR 12.15.0-vr.20261214/` 包含主 APK、单独的 androidTest APK、7 页概念 PDF、索引图、结果说明、验证收据和 SHA256SUMS。概念 PDF 为 864,985 字节，索引图为 804,426 字节，均低于 1 MB。主 APK 为 44,676,944 字节，单独存放的 androidTest APK 为 2,766,330 字节。Telegram 已向核实的 `@Edwin_hlcx` 私聊发送 APK、结果文档、PDF 和索引图，发送回执记录于 `../audit-vr-20261215/telegram-send.json`。
 
 尚未连接或操作共享安卓模拟器，未执行安装、仪器测试、真实手柄、头显或主机串流验收。外层 `deliveries` 中此前无过期 APK。旧同分支/同工作流 Actions run 和两份旧 VR review Release 的 APK 附件仍保留，待明确批准后才能做删除类清理。此次离屏安卓测试 APK 只编译，不代表设备执行通过。
 
