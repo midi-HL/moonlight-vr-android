@@ -251,6 +251,23 @@ jobs:
           print('VR JNI + VR dex verified')
           PY
 
+      - name: Verify both APK signatures and record package identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          report=build/vr-apk-verification.txt
+          printf 'Commit %s\n' "$GITHUB_SHA" > "$report"
+          for apk in app/build/outputs/apk/{nonRoot/debug,androidTest/nonRoot/debug}/*.apk; do
+            sha256sum "$apk" >> "$report"
+            "$tools/aapt" dump badging "$apk" | grep '^package: ' >> "$report"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" >> "$report"
+          done
+          grep -F "package: name='com.limelight.vplus_debug.vrreview' " "$report"
+          grep -F "package: name='com.limelight.vplus_debug.vrreview.test' " "$report"
+          test "$(grep -c '^Signer #1 certificate SHA-256 digest:' "$report")" = 2
+          test "$(grep '^Signer #1 certificate SHA-256 digest:' "$report" | sort -u | wc -l)" = 1
+
       - name: Upload VR APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -277,4 +294,5 @@ jobs:
             app/build/test-results/testNonRootDebugUnitTest/
             app/build/reports/lint-results-nonRootDebug.*
             build/vr-native-tests/Testing/Temporary/LastTest.log
+            build/vr-apk-verification.txt
           if-no-files-found: ignore
