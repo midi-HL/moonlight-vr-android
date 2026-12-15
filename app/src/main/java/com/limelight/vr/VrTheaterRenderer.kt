@@ -80,7 +80,7 @@ class VrTheaterRenderer(
                 gl_Position = vec4(aNdc, 0.999, 1.0);
             }
         """
-        private const val ENV_FRAGMENT_SHADER = """
+        internal const val ENV_FRAGMENT_SHADER = """
             precision highp float;
             varying vec2 vNdc;
             uniform vec4 uProj;      // proj[0], proj[5], proj[8], proj[9]
@@ -105,7 +105,7 @@ class VrTheaterRenderer(
                               smoothstep(-0.1, 0.65, h));
                     col = mix(col, vec3(0.85, 0.42, 0.22),
                               pow(max(0.0, 1.0 - abs(h + 0.02) * 4.5), 3.0) * 0.55);
-                    col = mix(col, vec3(0.02, 0.03, 0.07), smoothstep(-0.02, -0.45, h));
+                    col = mix(col, vec3(0.02, 0.03, 0.07), 1.0 - smoothstep(-0.45, -0.02, h));
                 } else if (uStyle < 1.5) {
                     col = mix(vec3(0.008, 0.01, 0.03), vec3(0.03, 0.02, 0.08),
                               smoothstep(-0.6, 0.8, h));
@@ -161,6 +161,7 @@ class VrTheaterRenderer(
     private var panelTextureId = 0
     private var quickPanelTextureId = 0
     private var videoTextureId = 0
+    private var nextVideoTextureRetryMs = 0L
     private var videoSurfaceTexture: SurfaceTexture? = null
     private var videoSurface: Surface? = null
     private val stMatrix = FloatArray(16).also { VrMatrix4.identityInto(it) }
@@ -271,6 +272,11 @@ class VrTheaterRenderer(
     private fun genTexture(target: Int): Int {
         val ids = IntArray(1)
         GLES20.glGenTextures(1, ids, 0)
+        // Zero is the default binding, never a texture we own or can hand to MediaCodec.
+        if (ids[0] == 0) {
+            takeGlErrors()
+            return 0
+        }
         GLES20.glBindTexture(target, ids[0])
         GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
@@ -282,6 +288,10 @@ class VrTheaterRenderer(
     private fun setupVideoTexture() {
         if (video == null) return
         videoTextureId = genTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
+        if (videoTextureId == 0) {
+            nextVideoTextureRetryMs = SystemClock.uptimeMillis() + 500L
+            return
+        }
         val texture = SurfaceTexture(videoTextureId)
         val output = Surface(texture)
         videoSurfaceTexture = texture
@@ -328,20 +338,26 @@ class VrTheaterRenderer(
         // uploaded GL texture, so consuming on each eye would drop half the UI.
         capture.consume()?.let { bitmap ->
             try {
+                if (panelTextureId == 0) panelTextureId = genTexture(GLES20.GL_TEXTURE_2D)
                 if (panelTextureId != 0) uploadWindow(bitmap)
             } finally {
                 capture.returnScene(bitmap)
             }
         }
+        // A panel bitmap can arrive after this frame snapshotted a closed menu.
+        // Keep the upload for the next frame. Visibility is gated in onDrawEye.
         capture.consumePanel()?.let { frame ->
             try {
-                if (quickPanelTextureId != 0) uploadQuickPanel(frame)
+                if (quickPanelTextureId == 0) quickPanelTextureId = genTexture(GLES20.GL_TEXTURE_2D)
+                if (quickPanelTextureId != 0) uploadQuickPanel(frame) else capture.retryPanel(frame.generation)
             } finally {
                 capture.returnPanel(frame.bitmap)
             }
         }
-        // A panel bitmap may arrive after this frame snapshotted panelOpen=false. Keep its
-        // uploaded texture ready for the next frame; visibility is gated in onDrawEye.
+        if (isVideoHost && video != null && videoTextureId == 0 &&
+            SystemClock.uptimeMillis() >= nextVideoTextureRetryMs && !VrVideoSurfaceRegistry.isActive) {
+            setupVideoTexture()
+        }
         if (isVideoHost && VrVideoSurfaceRegistry.consumeFrameAvailable(this)) {
             val texture = videoSurfaceTexture ?: return
             try {
@@ -620,13 +636,15 @@ class VrTheaterRenderer(
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        drawQuad(h, identity, 1f, GLES20.GL_TEXTURE_2D, whiteTextureId(), alignmentLine, unitUv, 4)
+        val texture = whiteTextureId()
+        if (texture != 0) drawQuad(h, identity, 1f, GLES20.GL_TEXTURE_2D, texture, alignmentLine, unitUv, 4)
     }
 
     private var whiteTex = 0
     private fun whiteTextureId(): Int {
         if (whiteTex == 0) {
             whiteTex = genTexture(GLES20.GL_TEXTURE_2D)
+            if (whiteTex == 0) return 0
             GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0,
                 GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE,
                 java.nio.ByteBuffer.allocateDirect(4)

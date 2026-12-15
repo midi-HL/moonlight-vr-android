@@ -1,6 +1,7 @@
 package com.limelight.vr
 
 import android.view.View
+import android.opengl.GLES20
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -87,6 +88,11 @@ class VrPanelFrameRuntimeTest {
                     .apply { isAccessible = true }
                 var published = false
                 output.onSurfaceCreated(config)
+                // Simulate an unavailable texture name at startup without exhausting device memory.
+                val panelTexture = VrTheaterRenderer::class.java.getDeclaredField("quickPanelTextureId")
+                    .apply { isAccessible = true }
+                GLES20.glDeleteTextures(1, intArrayOf(panelTexture.getInt(output)), 0)
+                panelTexture.setInt(output, 0)
                 output.configureTrackerReadiness({ _, _ ->
                     if (!published) {
                         instrumentation.runOnMainSync {
@@ -101,6 +107,8 @@ class VrPanelFrameRuntimeTest {
                 }, { 0 })
                 try {
                     output.onNewFrame(HeadTransform())
+                    assertTrue("The first available panel frame retries texture allocation",
+                        GLES20.glIsTexture(panelTexture.getInt(output)))
                     assertFalse("The current GL frame must still own its closed snapshot",
                         output.isQuickPanelFrameVisible())
                     assertTrue("A successfully uploaded late bitmap must be retained", panelFrame.getBoolean(output))
