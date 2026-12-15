@@ -15,7 +15,7 @@ import android.text.TextUtils
 import android.view.View
 import com.limelight.R
 
-/** Draws the controller menu onto its own head-relative stereo layer. */
+/** Draws the controller menu onto its own stereo layer. */
 class VrPanelView(context: Context) : View(context) {
     private val shape = Paint(Paint.ANTI_ALIAS_FLAG)
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -81,13 +81,11 @@ class VrPanelView(context: Context) : View(context) {
                     round(canvas, 594f, y + 21f, 715f, y + 28f, 3.5f, track)
                     if (fraction > 0f) round(canvas, 594f, y + 21f, 594f + fraction * 121f, y + 28f, 3.5f, accent)
                     round(canvas, 731f, y + 7f, 834f, y + 42f, 10f, if (isEditing) accent else chip)
-                    right(canvas, row.format(current), 823f, y + 32f, 20f, if (isEditing) surfaceMid else primaryText, true)
+                    right(canvas, rangeLabel(row, current), 823f, y + 32f, 20f, if (isEditing) surfaceMid else primaryText, true)
                 }
                 VrQuickPanel.Kind.TOGGLE -> {
                     val on = current >= 0.5f
-                    val state = if (row.key == VrSettingsStore.K_CENTERED) {
-                        context.getString(if (on) R.string.vr_alignment_center else R.string.vr_alignment_bottom)
-                    } else context.getString(if (on) R.string.vr_panel_on else R.string.vr_panel_off)
+                    val state = toggleLabel(row, on)
                     right(canvas, state, 761f, y + 32f, 19f, secondary)
                     round(canvas, 773f, y + 12f, 832f, y + 38f, 13f, if (on) accent else track)
                     shape.color = if (on) surfaceMid else secondary
@@ -111,6 +109,172 @@ class VrPanelView(context: Context) : View(context) {
         val hint = if (editing) R.string.vr_panel_edit_hint else R.string.vr_panel_hint
         line(canvas, context.getString(hint), 174f, 527f, 672f, 21f, secondary, true)
         canvas.restoreToCount(save)
+    }
+
+    private val focusStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+    }
+
+    private fun toolBackground(canvas: Canvas, keys: Boolean = false) {
+        val right = canvas.width - 3f
+        val bottom = canvas.height - 3f
+        backgroundPaint.shader = if (keys) null else LinearGradient(
+            0f, 0f, right, bottom, Color.rgb(22, 46, 53), surfaceBottom, Shader.TileMode.CLAMP)
+        backgroundPaint.color = Color.rgb(16, 18, 24)
+        canvas.drawRoundRect(3f, 3f, right, bottom, 36f, 36f, backgroundPaint)
+        backgroundPaint.shader = null
+        border.color = Color.rgb(80, 96, 114)
+        canvas.drawRoundRect(3f, 3f, right, bottom, 36f, 36f, border)
+    }
+
+    private fun centered(canvas: Canvas, label: String, x: Float, y: Float, width: Float, size: Float, color: Int) {
+        textStyle(size, color, true)
+        val measured = text.measureText(label)
+        if (measured > width) text.textSize = size * width / measured
+        canvas.drawText(label, x - text.measureText(label) / 2, y - (text.ascent() + text.descent()) / 2, text)
+    }
+
+    internal fun drawDock(canvas: Canvas, selected: VrDockAction) {
+        toolBackground(canvas)
+        for (action in VrDockAction.entries) {
+            val x = 210f + action.ordinal * 360f
+            val focused = selected == action
+            val color = if (focused) pink else primaryText
+            if (focused) {
+                round(canvas, x - 170f, 25f, x + 170f, 275f, 31f, keyFocus)
+                focusStroke.color = pink
+                canvas.drawRoundRect(x - 170f, 25f, x + 170f, 275f, 31f, 31f, focusStroke)
+            }
+            val save = canvas.save()
+            canvas.translate(x, 115f)
+            canvas.scale(5f, 5f)
+            iconPaint.color = color
+            iconPaint.strokeWidth = 1.4f
+            val label = when (action) {
+                VrDockAction.RESUME -> {
+                    canvas.drawPath(Path().apply {
+                        moveTo(-5f, -9f)
+                        lineTo(10f, 0f)
+                        lineTo(-5f, 9f)
+                        close()
+                    }, iconPaint)
+                    R.string.vr_tool_resume
+                }
+                VrDockAction.KEYBOARD -> {
+                    canvas.drawRoundRect(-13f, -8f, 13f, 8f, 2f, 2f, iconPaint)
+                    for (i in -2..2) {
+                        canvas.drawPoint(i * 4f, -4f, iconPaint)
+                        canvas.drawPoint(i * 4f, 0f, iconPaint)
+                    }
+                    canvas.drawLine(-6f, 4f, 6f, 4f, iconPaint)
+                    R.string.vr_tool_keyboard
+                }
+                VrDockAction.SETTINGS -> {
+                    for (i in -1..1) {
+                        canvas.drawLine(-10f, i * 6f, 10f, i * 6f, iconPaint)
+                        canvas.drawCircle(if (i == 0) 4f else -3f, i * 6f, 1.6f, iconPaint)
+                    }
+                    R.string.vr_tool_settings
+                }
+                VrDockAction.RECENTER -> {
+                    drawRowIcon(canvas, "vr_recenter_now", 0f, 0f, color)
+                    R.string.vr_tool_center
+                }
+            }
+            iconPaint.strokeWidth = 2.4f
+            canvas.restoreToCount(save)
+            centered(canvas, context.getString(label), x, 208f, 312f, 48f, color)
+        }
+    }
+
+    internal fun drawKeyboard(canvas: Canvas, keys: VrKeyboard) {
+        toolBackground(canvas, keys = true)
+        line(canvas, context.getString(R.string.vr_tool_keyboard), 32f, 56f, 490f, 39f, primaryText, true)
+        right(canvas, context.getString(R.string.vr_tool_hint), 1464f, 54f, 32f, secondary)
+        VrKeyboard.rows.forEachIndexed { row, buttons ->
+            val edges = VrKeyboard.boundaries[row]
+            val top = 78f + row * 84f
+            buttons.forEachIndexed { column, key ->
+                val left = 29f + 1450f * edges[column]
+                val right = 21f + 1450f * edges[column + 1]
+                val focused = row == keys.row && column == keys.column
+                val label = if (key.code == VrKeyboard.CLOSE) context.getString(R.string.vr_tool_close)
+                    else keys.label(key)
+                val mode = keys.mode(key.modifier)
+                val fill = when {
+                    mode == VrKeyboard.Mode.ONCE -> Color.rgb(37, 100, 168)
+                    mode == VrKeyboard.Mode.LOCKED -> Color.rgb(255, 166, 72)
+                    focused -> keyFocus
+                    label.length > 1 -> Color.rgb(34, 36, 42)
+                    else -> Color.rgb(51, 53, 58)
+                }
+                round(canvas, left, top, right, top + 75f, 12f, fill)
+                if (focused) {
+                    focusStroke.color = pink
+                    canvas.drawRoundRect(left, top, right, top + 75f, 12f, 12f, focusStroke)
+                }
+                val color = when {
+                    mode == VrKeyboard.Mode.LOCKED -> surfaceBottom
+                    key.code == VrKeyboard.CLOSE -> pink
+                    else -> Color.WHITE
+                }
+                centered(canvas, label, (left + right) / 2, top + 37f, right - left - 12f,
+                    if (label.length == 1) 46f else 36f, color)
+            }
+        }
+    }
+
+    internal fun drawStreamSettings(canvas: Canvas, settings: VrSettings, index: Int, editing: Boolean) {
+        toolBackground(canvas)
+        line(canvas, context.getString(R.string.vr_panel_title), 51f, 74f, 1140f, 47f, primaryText, true)
+        val position = context.getString(R.string.vr_panel_position, index + 1, VrQuickPanel.rows.size)
+        right(canvas, position, 1446f, 74f, 36f, secondary)
+        VrQuickPanel.visibleWindowFor(index, 4).forEachIndexed { offset, i ->
+            val row = VrQuickPanel.rows[i]
+            val y = 101f + offset * 97f
+            val focused = i == index
+            val color = if (focused) accent else primaryText
+            if (focused) {
+                round(canvas, 32f, y, 1468f, y + 90f, 18f, if (editing) editingFill else focusFill)
+                focusStroke.color = accent
+                canvas.drawRoundRect(32f, y, 1468f, y + 90f, 18f, 18f, focusStroke)
+            }
+            val range = row.kind == VrQuickPanel.Kind.RANGE
+            line(canvas, context.getString(rowLabel(row.key)), 73f, y + 61f, if (range) 710f else 940f,
+                43f, if (row.key == "vr_exit") exitAccent else color, focused)
+            val value = VrQuickPanel.valueOf(settings, row.key)
+            if (range) {
+                val fraction = ((value - row.min) / (row.max - row.min)).coerceIn(0f, 1f)
+                round(canvas, 805f, y + 39f, 1125f, y + 51f, 6f, track)
+                val x = 805f + fraction * 320f
+                round(canvas, 805f, y + 39f, x, y + 51f, 6f, accent)
+                shape.color = if (editing && focused) pink else accent
+                canvas.drawCircle(x, y + 45f, 13f, shape)
+            }
+            val label = when (row.kind) {
+                VrQuickPanel.Kind.ACTION -> "A"
+                VrQuickPanel.Kind.RANGE -> rangeLabel(row, value)
+                VrQuickPanel.Kind.TOGGLE -> toggleLabel(row, value >= 0.5f)
+            }
+            right(canvas, label, 1417f, y + 61f, 39f, color, true)
+        }
+        val hint = if (editing) R.string.vr_panel_edit_hint else R.string.vr_panel_hint
+        line(canvas, context.getString(hint), 63f, 557f, 1374f, 37f, secondary)
+    }
+
+    private fun toggleLabel(row: VrQuickPanel.Row, on: Boolean): String =
+        if (row.key == VrSettingsStore.K_CENTERED) {
+            context.getString(if (on) R.string.vr_alignment_center else R.string.vr_alignment_bottom)
+        } else context.getString(if (on) R.string.vr_panel_on else R.string.vr_panel_off)
+
+    private fun rangeLabel(row: VrQuickPanel.Row, value: Float): String {
+        if (row.key != VrSettingsStore.K_ENVIRONMENT_STYLE) return row.format(value)
+        return context.getString(when (value.toInt()) {
+            1 -> R.string.vr_tool_space
+            2 -> R.string.vr_tool_grid
+            else -> R.string.vr_tool_dusk
+        })
     }
 
     private fun sectionLabel(key: String): Int = when (key) {
@@ -141,6 +305,8 @@ class VrPanelView(context: Context) : View(context) {
         VrSettingsStore.RESET_VIEWER -> R.string.title_vr_reset_viewer
         VrSettingsStore.K_V_FLIP -> R.string.title_vr_vertical_flip
         VrSettingsStore.K_ALIGN_LINE -> R.string.title_vr_align_line
+        VrSettingsStore.K_ENVIRONMENT -> R.string.vr_tool_environment
+        VrSettingsStore.K_ENVIRONMENT_STYLE -> R.string.vr_tool_style
         "vr_recenter_now" -> R.string.vr_panel_recenter
         "vr_exit" -> R.string.vr_panel_exit
         else -> R.string.vr_panel_title
@@ -326,6 +492,8 @@ class VrPanelView(context: Context) : View(context) {
     }
 
     private companion object {
+        val pink = Color.rgb(255, 107, 157)
+        val keyFocus = Color.rgb(76, 39, 60)
         val surfaceTop = Color.rgb(17, 28, 40)
         val surfaceMid = Color.rgb(19, 25, 38)
         val surfaceBottom = Color.rgb(13, 17, 29)

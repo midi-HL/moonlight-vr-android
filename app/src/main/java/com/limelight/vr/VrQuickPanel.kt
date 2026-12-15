@@ -3,9 +3,7 @@ package com.limelight.vr
 import kotlin.math.roundToInt
 
 /**
- * Rows of the in-VR quick settings panel. The panel is a real Android View added
- * to the decor, so it is captured by the whole-window projection automatically;
- * this file only owns the pure data/selection logic and is JVM-testable.
+ * Selection and settings shared by the detached VR controls and stream tools.
  */
 object VrQuickPanel {
     const val VISIBLE_ROWS = 8

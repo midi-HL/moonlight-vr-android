@@ -16,4 +16,15 @@
     <string name="vr_panel_exit">退出 VR</string>
     <string name="vr_panel_hint">↑ ↓ 选择  ← → 调节  A 确认  B 关闭</string>
     <string name="vr_panel_edit_hint">方向键或摇杆 调节     A 完成     B 返回</string>
+    <string name="vr_tool_resume">继续</string>
+    <string name="vr_tool_keyboard">VR 键盘</string>
+    <string name="vr_tool_settings">快捷设置</string>
+    <string name="vr_tool_center">居中</string>
+    <string name="vr_tool_close">关闭</string>
+    <string name="vr_tool_hint">方向键 / 摇杆移动    A 输入    B 关闭</string>
+    <string name="vr_tool_environment">VR 背景环境</string>
+    <string name="vr_tool_style">背景样式</string>
+    <string name="vr_tool_dusk">黄昏</string>
+    <string name="vr_tool_space">深空</string>
+    <string name="vr_tool_grid">网格</string>
 </resources>

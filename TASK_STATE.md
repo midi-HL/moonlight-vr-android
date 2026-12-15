@@ -1,6 +1,12 @@
 # 当前任务状态
 
-## 2026-12-01 Moonlight VR 交付恢复（唯一当前状态入口）
+## 2026-12-15 串流 VR 工具和键盘
+
+原修复的本地 1be3ead8 和远端 2e412752 源码树均为 f5d34f45889d3c192f9458e28813c92bf60459a3。原本地提交保留在 vr/local-keyboard-base-1be3ead8，本轮基于交付分支 vr/background-and-menu-fix 的远端版本开发。版本名仍为 12.15.0-vr.20261214，review 版本码仅从 121500004 递增到 121500005。
+
+本轮明确恢复独立 VR 键盘，仍禁用本机 IME。形态与核实依据见 docs/vr/stream-tools.md，先完成概念图再按图 01 至 04 实现。手柄长按进入控制栏，键盘、设置互斥。发键走 KeyboardInputHandler，已补纯 JVM 与不启动界面的安卓回归。源码审查中，下一步核对回中隔离、2D 离屏手柄场景和 Actions。仅 Actions 运行构建、JVM、lint。设备须先独占外层模拟器锁，只用后台 SSH 操作已运行的实例，不打开窗口。最终 SHA、运行与验收记录在外层 vr-result.md。
+
+## 2026-12-01 Moonlight VR 交付恢复（历史）
 
 用户已恢复执行，当前只交付 Moonlight VR Android。独立同步器及六个穿戴工程已排除，不再访问或处理。历史跨项目记录不构成当前待办。所有 Gradle/JVM/lint/构建只走 GitHub Actions，共享 MuMu 与实体设备保持不操作。
 

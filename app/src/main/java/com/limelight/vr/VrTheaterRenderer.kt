@@ -22,7 +22,7 @@ import javax.microedition.khronos.egl.EGLConfig
  * A screen mesh carries the captured Activity window and its dialogs. When a stream is running its
  * frames arrive through a SurfaceTexture (GL_TEXTURE_EXTERNAL_OES).
  * The window bitmap blends over the video. The quick settings panel is a separate flat layer
- * fixed relative to the headset, so its controls stay readable while the screen changes.
+ * below the stream. Ordinary Activities keep the original head-relative controls.
  *
  * Both eyes sample the SAME quads from slightly different viewpoints — ordinary
  * stereo of a virtual screen, not SBS 3D video. Head pose only changes the view
@@ -189,6 +189,11 @@ class VrTheaterRenderer(
     private var lastVerticalFlip: Boolean? = null
     private var meshDirty = true
     private var frameSettings = VrSession.settings
+    private var frameTool: VrTool? = null
+    private var toolPositions: FloatBuffer? = null
+    private val toolLift = VrMatrix4.identity()
+    private val liftedHead = VrMatrix4.identity()
+    private var toolLayout: VrToolGeometry.Layout? = null
     private var framePanelOpen = false
     private var framePanelGeneration = 0L
 
@@ -294,6 +299,12 @@ class VrTheaterRenderer(
         // Both eyes and final composition must use one settings snapshot.
         frameSettings = VrSession.settings
         val panelSnapshot = VrSession.panelSnapshot
+        if (frameTool != panelSnapshot.tool) {
+            toolLayout = null
+            toolPositions = null
+            meshDirty = true
+        }
+        frameTool = panelSnapshot.tool
         framePanelOpen = panelSnapshot.open
         framePanelGeneration = panelSnapshot.generation
         headTransform.getQuaternion(nextHeadQuaternion, 0)
@@ -364,6 +375,11 @@ class VrTheaterRenderer(
         if (s.screenScale != lastScale || s.screenDistanceMeters != lastDistance ||
             s.curvature != lastCurvature || s.verticalFlip != lastVerticalFlip) meshDirty = true
         if (meshDirty && textureWidth > 0) rebuildMesh(textureWidth.toFloat() / textureHeight.toFloat())
+        if (textureWidth == 0 && frameTool != null && toolLayout == null) {
+            // A hardware-only window bitmap can fail capture before our first UI upload.
+            placeTool(VrScreenGeometry.build(s.screenScale, s.screenDistanceMeters, 0f,
+                s.curvature, VrScreenGeometry.DEFAULT_ASPECT))
+        }
         val eyeFromHead = eye.getEyeFromHead()
         val projection = eye.getPerspective(0.1f, 100f)
         val panelProgram = panel
@@ -373,25 +389,25 @@ class VrTheaterRenderer(
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
-        if (s.environmentEnabled && envProgram != 0) {
-            val head = if (s.headTrackingEnabled && hasHeadPose) {
-                VrHeadPose.viewRotationInto(
-                    headRotation, headQuaternion, centerQuaternion, s.headTrackingSensitivity,
-                    relativeQuaternionScratch,
-                )
-            } else identity
-            drawEnvironment(projection, head, s.environmentStyle)
+        val tracking = s.headTrackingEnabled && hasHeadPose
+        val head = if (tracking) VrHeadPose.viewRotationInto(
+            headRotation, headQuaternion, centerQuaternion, s.headTrackingSensitivity,
+            relativeQuaternionScratch,
+        ) else identity
+        if (s.environmentEnabled && envProgram != 0) drawEnvironment(projection, head, s.environmentStyle)
+        val layout = toolLayout
+        val lift = when {
+            layout == null -> 0f
+            tracking -> layout.liftFor(s.headTrackingSensitivity)
+            else -> layout.lift
         }
+        val scene = if (lift > 0f) {
+            VrMatrix4.rotationInto(toolLift, 1f, 0f, 0f, lift)
+            VrMatrix4.multiplyInto(liftedHead, head, toolLift)
+        } else head
+        VrMatrix4.multiplyInto(viewMatrix, eyeFromHead, scene)
+        VrMatrix4.multiplyInto(mvpMatrix, projection, viewMatrix)
         if (vertexCount != 0) {
-            val head = if (s.headTrackingEnabled && hasHeadPose) {
-                VrHeadPose.viewRotationInto(
-                    headRotation, headQuaternion, centerQuaternion, s.headTrackingSensitivity,
-                    relativeQuaternionScratch,
-                )
-            } else identity
-            VrMatrix4.multiplyInto(viewMatrix, eyeFromHead, head)
-            VrMatrix4.multiplyInto(mvpMatrix, projection, viewMatrix)
-
             val videoProgram = video
             if (hasVideoFrame && videoProgram != null && videoTextureId != 0) {
                 drawQuad(videoProgram, mvpMatrix, s.brightness,
@@ -406,10 +422,11 @@ class VrTheaterRenderer(
         }
 
         if (isQuickPanelFrameVisible() && panelProgram != null) {
-            VrMatrix4.multiplyInto(mvpMatrix, projection, eyeFromHead)
+            // Stream tools share scene rotation so that looking down reveals them.
+            if (frameTool == null) VrMatrix4.multiplyInto(mvpMatrix, projection, eyeFromHead)
             enableBitmapBlending()
             drawQuad(panelProgram, mvpMatrix, 1f, GLES20.GL_TEXTURE_2D, quickPanelTextureId,
-                quickPanelPositions, quickPanelTexCoords, 4)
+                if (frameTool != null) toolPositions else quickPanelPositions, quickPanelTexCoords, 4)
         }
         GLES20.glDisable(GLES20.GL_BLEND)
     }
@@ -522,6 +539,13 @@ class VrTheaterRenderer(
         return false
     }
 
+    private fun placeTool(mesh: VrScreenGeometry.Mesh) {
+        val tool = frameTool ?: return
+        val layout = VrToolGeometry.build(mesh, dock = tool == VrTool.DOCK)
+        toolLayout = layout
+        toolPositions = direct(layout.positions)
+    }
+
     private fun rebuildMesh(aspect: Float) {
         val s = frameSettings
         val mesh = VrScreenGeometry.build(
@@ -531,6 +555,7 @@ class VrTheaterRenderer(
             curvature = s.curvature,
             aspect = aspect,
         )
+        placeTool(mesh)
         lastScale = s.screenScale
         lastDistance = s.screenDistanceMeters
         lastCurvature = s.curvature

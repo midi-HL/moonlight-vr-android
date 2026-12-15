@@ -140,14 +140,26 @@ class VrWindowCapture(
         val aspect = if (source.width > source.height && source.height > 0) {
             source.width.toFloat() / source.height
         } else VrScreenGeometry.DEFAULT_ASPECT
-        val height = (PANEL_WIDTH / aspect).roundToInt().coerceAtLeast(1)
+        val width = if (state.tool == null) PANEL_WIDTH else VrToolGeometry.WIDTH_PX
+        val height = when (state.tool) {
+            null -> (PANEL_WIDTH / aspect).roundToInt().coerceAtLeast(1)
+            VrTool.DOCK -> VrToolGeometry.DOCK_HEIGHT_PX
+            else -> VrToolGeometry.HEIGHT_PX
+        }
         if (height == lastPanelHeight && settings == lastPanelSettings && index == lastPanelIndex &&
             editing == lastPanelEditing && state.generation == lastPanelGeneration) return
-        val bitmap = panelFrames.obtain(PANEL_WIDTH, height)
+        val bitmap = panelFrames.obtain(width, height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-        panel.layoutFor(PANEL_WIDTH, height)
-        panel.drawInto(canvas, settings, index, editing)
+        when (state.tool) {
+            VrTool.DOCK -> panel.drawDock(canvas, VrSession.dockAction)
+            VrTool.KEYBOARD -> panel.drawKeyboard(canvas, checkNotNull(VrSession.keyboard))
+            VrTool.SETTINGS -> panel.drawStreamSettings(canvas, settings, index, editing)
+            null -> {
+                panel.layoutFor(width, height)
+                panel.drawInto(canvas, settings, index, editing)
+            }
+        }
         panelFrames.publish(bitmap, state.generation)
         lastPanelHeight = height
         lastPanelSettings = settings

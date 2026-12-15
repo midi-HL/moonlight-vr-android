@@ -14,6 +14,7 @@ import com.limelight.nvstream.input.KeyboardPacket
 import com.limelight.nvstream.input.MouseButtonPacket
 import com.limelight.nvstream.jni.MoonBridge
 import com.limelight.services.KeyboardAccessibilityService
+import com.limelight.vr.VrKeyboard
 
 /**
  * 键盘/按键事件处理器。
@@ -195,6 +196,17 @@ class KeyboardInputHandler(private val game: Game) {
             customPresses.values.any { it.forwarded?.translated == translated }) return
         val key = forwardedHostKeys.remove(translated) ?: return
         game.conn?.sendKeyboardInput(key.translated, KeyboardPacket.KEY_UP, modifier, key.flags)
+    }
+
+    /** Main-thread tap. Share physical host-key ownership without invoking local ESC/menu shortcuts. */
+    internal fun typeVrStroke(stroke: VrKeyboard.Stroke) {
+        stroke.dispatch(modifierFlags) { code, down, mask ->
+            val translated = keyboardTranslator.translate(code, -1)
+            if (translated.toInt() != 0) {
+                if (down) forwardHostDown(ForwardedKey(translated, 0), mask)
+                else releaseHostIfUnheld(translated, mask)
+            }
+        }
     }
 
     private fun forwardCustomDown(press: CustomPress, keyCode: Int, deviceId: Int) {

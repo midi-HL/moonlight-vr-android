@@ -15,4 +15,15 @@
     <string name="vr_panel_exit">Выйти из VR</string>
     <string name="vr_panel_hint">↑ ↓ Выбор     A Изменить     B Закрыть</string>
     <string name="vr_panel_edit_hint">← → или стик Изменить     A Готово     B Назад</string>
+    <string name="vr_tool_resume">Продолжить</string>
+    <string name="vr_tool_keyboard">Клавиатура VR</string>
+    <string name="vr_tool_settings">Настройки</string>
+    <string name="vr_tool_center">По центру</string>
+    <string name="vr_tool_close">Закрыть</string>
+    <string name="vr_tool_hint">Стик или крестовина    A Ввод    B Закрыть</string>
+    <string name="vr_tool_environment">Окружение VR</string>
+    <string name="vr_tool_style">Стиль фона</string>
+    <string name="vr_tool_dusk">Сумерки</string>
+    <string name="vr_tool_space">Космос</string>
+    <string name="vr_tool_grid">Сетка</string>
 </resources>

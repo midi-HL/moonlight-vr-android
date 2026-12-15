@@ -17,4 +17,15 @@
     <string name="vr_panel_exit">Exit VR</string>
     <string name="vr_panel_hint">↑ ↓ Browse     ← → Adjust     A Select     B Close</string>
     <string name="vr_panel_edit_hint">D-pad or stick Adjust     A Done     B Back</string>
+    <string name="vr_tool_resume">Resume</string>
+    <string name="vr_tool_keyboard">VR keyboard</string>
+    <string name="vr_tool_settings">Settings</string>
+    <string name="vr_tool_center">Recenter</string>
+    <string name="vr_tool_close">Close</string>
+    <string name="vr_tool_hint">D-pad / stick to move    A Type    B Close</string>
+    <string name="vr_tool_environment">VR environment</string>
+    <string name="vr_tool_style">Background style</string>
+    <string name="vr_tool_dusk">Dusk</string>
+    <string name="vr_tool_space">Space</string>
+    <string name="vr_tool_grid">Grid</string>
 </resources>
