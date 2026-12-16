@@ -747,7 +747,16 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         val allCards = cards + VrSceneCard("more-actions", getString(R.string.vr_scene_more_actions),
             getString(R.string.vr_scene_more_actions_subtitle),
             icon = ContextCompat.getDrawable(this, R.drawable.phc_list)) { vrMore() }
-        return VrScenePage("hosts", getString(R.string.vr_scene_computers_title), allCards,
+        val tools = buildList {
+            if (findViewById<View>(R.id.easyTierControlButton)?.visibility == View.VISIBLE) {
+                add(VrSceneCard("network", "EasyTier", icon = ContextCompat.getDrawable(this@PcView, R.drawable.phc_perf_wifi)) {
+                    showEasyTierControlDialog()
+                })
+            }
+            add(VrSceneCard("about", getString(R.string.title_about_us),
+                icon = ContextCompat.getDrawable(this@PcView, R.drawable.phc_info)) { AboutDialogLauncher.show(this@PcView) })
+        }
+        return VrScenePage("hosts", getString(R.string.vr_scene_computers_title), allCards + tools,
             getString(R.string.vr_scene_computers_subtitle), grid = true)
     }
 

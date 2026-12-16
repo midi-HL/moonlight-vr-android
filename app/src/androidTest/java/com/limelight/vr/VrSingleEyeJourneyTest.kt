@@ -1,0 +1,145 @@
+package com.limelight.vr
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.limelight.PcView
+import com.limelight.preferences.AddComputerManually
+import com.limelight.preferences.StreamSettings
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Real activity callbacks, GL output, a simulated controller and an emulated back camera. */
+@RunWith(AndroidJUnit4::class)
+class VrSingleEyeJourneyTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val context = inst.targetContext
+
+    private fun waitUntil(label: String, success: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + 15000
+        do {
+            var ready = false
+            inst.runOnMainSync { ready = success() }
+            if (ready) return
+            SystemClock.sleep(120)
+        } while (SystemClock.elapsedRealtime() < end)
+        fail("Timed out waiting for $label")
+    }
+
+    private fun mono(view: View): Boolean = view is VrMonoView ||
+        (view is ViewGroup && (0 until view.childCount).any { mono(view.getChildAt(it)) })
+
+    private fun awaitPage(type: Class<out Activity>) {
+        waitUntil(type.simpleName) {
+            val activity = VrSession.focusedActivityForTest() ?: return@waitUntil false
+            type.isInstance(activity) && mono(activity.window.decorView) && activity.hasWindowFocus()
+        }
+    }
+
+    private fun key(code: Int) {
+        inst.runOnMainSync {
+            val activity = checkNotNull(VrSession.focusedActivityForTest())
+            val time = SystemClock.uptimeMillis()
+            val down = KeyEvent(time, time, KeyEvent.ACTION_DOWN, code, 0, 0, 70, 0, 0, InputDevice.SOURCE_GAMEPAD)
+            val callback = checkNotNull(activity.window.callback)
+            assertTrue("Unclaimed DOWN $code", callback.dispatchKeyEvent(down))
+            assertTrue("Unclaimed UP $code", callback.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)))
+        }
+        SystemClock.sleep(150)
+    }
+
+    private fun photo(name: String) {
+        SystemClock.sleep(1000)
+        val image = checkNotNull(inst.uiAutomation.takeScreenshot())
+        try {
+            val dir = File(context.filesDir, "vr-screens").apply { mkdirs() }
+            File(dir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            assertTrue("Expected landscape", image.width > image.height)
+            val colors = mutableSetOf<Int>()
+            for (x in 0 until image.width step 20) for (y in 0 until image.height step 20) colors += image.getPixel(x,y)
+            assertTrue("Blank GL image at $name", colors.size > 24)
+        } finally { image.recycle() }
+    }
+
+    @Test fun navigateAndCapture() {
+        val original = VrSession.settings
+        val scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            scenario.onActivity {
+                VrSession.updateSettings(it, original.copy(enabled = true, singleEyeTestMode = true))
+                assertTrue(VrSession.enabled)
+            }
+            awaitPage(PcView::class.java)
+            waitUntil("add computer") { (VrSession.focusedActivityForTest() as? PcView)?.vrScenePage()?.cards?.firstOrNull()?.title == context.getString(com.limelight.R.string.vr_scene_add_computer_title) }
+            photo("01-hosts")
+            key(VrKeys.BUTTON_Y)
+            key(VrKeys.DPAD_RIGHT)
+            assertEquals(1, VrSession.homeDockSnapshot.selectedIndex)
+            photo("02-dock")
+            key(VrKeys.BUTTON_A)
+            awaitPage(StreamSettings::class.java)
+            waitUntil("settings categories") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().cards.isNotEmpty() }
+            photo("03-settings")
+            key(VrKeys.BUTTON_A)
+            waitUntil("settings details") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().id.startsWith("settings/") }
+            photo("04-details")
+            key(VrKeys.BUTTON_B)
+            waitUntil("category return") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().id == "settings" }
+            key(VrKeys.BUTTON_B)
+            awaitPage(PcView::class.java)
+            key(VrKeys.BUTTON_A)
+            waitUntil("add dialog") { VrSession.activeDialogDecors(checkNotNull(VrSession.focusedActivityForTest()).window.decorView).isNotEmpty() }
+            photo("05-add-choice")
+            key(VrKeys.BUTTON_A)
+            awaitPage(AddComputerManually::class.java)
+            photo("06-address")
+            key(VrKeys.BUTTON_A)
+            key(VrKeys.BUTTON_A)
+            photo("07-editor")
+            key(VrKeys.BUTTON_Y)
+            inst.runOnMainSync {
+                val address = VrSession.focusedActivityForTest() as AddComputerManually
+                assertEquals("1", address.vrScenePage().cards.first().status)
+            }
+            key(VrKeys.BUTTON_B)
+            awaitPage(PcView::class.java)
+            key(VrKeys.BUTTON_A)
+            waitUntil("scan choice") { VrSession.activeDialogDecors(checkNotNull(VrSession.focusedActivityForTest()).window.decorView).isNotEmpty() }
+            key(VrKeys.DPAD_DOWN)
+            key(VrKeys.BUTTON_A)
+            awaitPage(VrScanActivity::class.java)
+            waitUntil("camera texture") { (VrSession.focusedActivityForTest() as? VrScanActivity)?.previewDrawn == true }
+            photo("08-camera")
+            key(VrKeys.BUTTON_B)
+            awaitPage(PcView::class.java)
+            val now = SystemClock.uptimeMillis()
+            fun shortcut(code: Int, action: Int) = inst.runOnMainSync {
+                val callback = checkNotNull(VrSession.focusedActivityForTest()?.window?.callback)
+                callback.dispatchKeyEvent(KeyEvent(now, SystemClock.uptimeMillis(), action, code, 0, 0,
+                    80, 0, 0, InputDevice.SOURCE_KEYBOARD))
+            }
+            shortcut(VrKeys.MENU, KeyEvent.ACTION_DOWN)
+            shortcut(VrKeys.SHIFT_LEFT, KeyEvent.ACTION_DOWN)
+            assertFalse(VrSession.panelOpen)
+            waitUntil("MENU + Shift hold") { VrSession.panelOpen }
+            shortcut(VrKeys.SHIFT_LEFT, KeyEvent.ACTION_UP)
+            shortcut(VrKeys.MENU, KeyEvent.ACTION_UP)
+            photo("09-quick")
+            key(VrKeys.BUTTON_B)
+            assertFalse(VrSession.panelOpen)
+        } finally {
+            inst.runOnMainSync { VrSession.updateSettings(context, original) }
+            scenario.close()
+        }
+    }
+}

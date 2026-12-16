@@ -12,6 +12,8 @@ import com.journeyapps.barcodescanner.DecoratedBarcodeView
 class VrScanActivity : CaptureActivity() {
     private lateinit var scanner: DecoratedBarcodeView
     private var frame: Bitmap? = null
+    internal var previewDrawn = false
+        private set
     private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
 
     override fun initializeContent(): DecoratedBarcodeView {
@@ -38,6 +40,7 @@ class VrScanActivity : CaptureActivity() {
         val x = area.centerX() - width * scale / 2
         val y = area.centerY() - height * scale / 2
         canvas.drawBitmap(pixels, null, RectF(x, y, x + width * scale, y + height * scale), filter)
+        previewDrawn = true
         return true
     }
 
@@ -54,5 +57,6 @@ class VrScanActivity : CaptureActivity() {
     private fun releaseFrame() {
         frame?.takeUnless { it.isRecycled }?.recycle()
         frame = null
+        previewDrawn = false
     }
 }

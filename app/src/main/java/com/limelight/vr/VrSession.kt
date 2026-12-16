@@ -101,7 +101,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     /** The bundled Cardboard library contains arm64 native code only and requires GLES 3.0. */
     internal fun hasNativeRuntimeSupport(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !Process.is64Bit() ||
-            !Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")
+            Build.SUPPORTED_64_BIT_ABIS.firstOrNull() != "arm64-v8a"
         ) return false
         val glVersion = app?.getSystemService(ActivityManager::class.java)
             ?.deviceConfigurationInfo?.reqGlEsVersion ?: return false
@@ -817,6 +817,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         router.cancelWindowInputPreservingMenu()
         tapCancelled = true
     }
+
+    internal fun focusedActivityForTest(): Activity? = activeActivity
 
     internal fun isInputOwnerResumed(activity: Activity): Boolean = activeActivity === activity
 

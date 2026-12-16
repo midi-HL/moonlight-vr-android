@@ -307,7 +307,7 @@ object VrInputDispatcher {
         }
         // A stream (including its START wheel) consumes real stick and HAT state.
         // Its native game menu also owns its axis navigation, so keep both paths.
-        if (!VrSession.panelOpen && activity is Game && (!inDialog || activity.hasNativeGameMenu())) {
+        if (!VrSession.panelOpen && activity is Game && !inDialog) {
             state?.cancelAxes()
             return false
         }

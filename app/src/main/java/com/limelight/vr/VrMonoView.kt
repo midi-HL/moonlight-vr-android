@@ -28,7 +28,7 @@ internal class VrMonoView(activity: Activity, decor: View) : GLSurfaceView(activ
             override fun onSurfaceChanged(gl: GL10, width: Int, height: Int) {
                 GLES20.glViewport(0, 0, width, height)
                 val ratio = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1)
-                val y = maxOf(.060f, .09f / ratio)
+                val y = maxOf(.071f, .088f / ratio)
                 Matrix.frustumM(projection, 0, -ratio * y, ratio * y, -y, y, .1f, 100f)
             }
 

@@ -593,13 +593,16 @@ class VrTheaterRenderer(
 
     private fun rebuildMesh(aspect: Float) {
         val s = frameSettings
-        val scale = if (framePanelOpen || frameDockVisible) VrToolGeometry.scaleForTools(s, if (isVideoHost && videoAspect > 0f) videoAspect else aspect, lastTracking)
+        val shape = if (isVideoHost) s.copy(curvature = 0f)
+            else s.copy(curvature = .24f + s.curvature * .76f)
+        val ratio = if (isVideoHost) videoAspect.takeIf { it > 0f } ?: VrScreenGeometry.DEFAULT_ASPECT else aspect
+        val scale = if (framePanelOpen || frameDockVisible) VrToolGeometry.scaleForTools(shape, ratio, lastTracking)
             else s.screenScale
         val mesh = VrScreenGeometry.build(
             scale = scale,
             distance = s.screenDistanceMeters,
             verticalOffset = 0f,
-            curvature = if (isVideoHost) 0f else s.curvature,
+            curvature = shape.curvature,
             aspect = aspect,
         )
         val fittedVideoMesh = if (isVideoHost) VrScreenGeometry.buildStreamVideo(

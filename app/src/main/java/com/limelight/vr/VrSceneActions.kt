@@ -20,17 +20,16 @@ internal class VrSceneActions(
 ) {
     val navigation = VrPageNavigation()
     private var editor: Editor? = null
-    private class Editor(val owner: View, val field: EditText) {
-        val original = field.text.toString()
-        var value = original
-        val symbols = if ((field.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER)
+    private class Editor(val owner: View, val field: EditText?, val input: VrTextInput?) {
+        var value = input?.initial ?: field?.text?.toString().orEmpty()
+        val symbols = if (((field?.inputType ?: 0) and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER)
             "1234567890" else "1234567890.:abcdefghijklmnopqrstuvwxyz-_/[]@ !#$%&*+=?ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     }
 
     fun content(root: View, modal: Boolean): VrScenePage {
         val edit = editor
-        if (edit != null && edit.owner === root && edit.field.isAttachedToWindow) {
-            val hidden = edit.field.transformationMethod is android.text.method.PasswordTransformationMethod
+        if (edit != null && edit.owner === root && edit.field?.isAttachedToWindow != false) {
+            val hidden = edit.input?.password == true || edit.field?.transformationMethod is android.text.method.PasswordTransformationMethod
             return VrScenePage("edit", (if (hidden) "•".repeat(edit.value.length) else edit.value) + "│",
                 edit.symbols.mapIndexed { i, ch -> VrSceneCard("key$i", if (ch == ' ') "␣" else ch.toString()) {
                     edit.value += ch
@@ -56,6 +55,10 @@ internal class VrSceneActions(
             val name = if (v is EditText) v.hint else (v as? TextView)?.text
             val label = (name ?: v.contentDescription)?.toString().orEmpty().trim()
             val key = "control-" + System.identityHashCode(v)
+            if (v is androidx.compose.ui.platform.AbstractComposeView) {
+                cards.addAll(VrComposeActions.read(v))
+                return
+            }
             if (v is ViewGroup) {
                 val begin = lines.size
                 val count = cards.size
@@ -114,12 +117,16 @@ internal class VrSceneActions(
             if (repeat) return true
             if (key == VrKeys.BUTTON_X) edit.value = edit.value.dropLast(1)
             else {
-                if (!cancel) edit.field.setText(edit.value)
+                if (!cancel) edit.input?.save?.invoke(edit.value) ?: edit.field?.setText(edit.value)
                 editor = null
             }
             return true
         }
-        if (modal && cancel) return false
+        if (modal && cancel) {
+            val back = page.back ?: return false
+            if (!repeat) back()
+            return true
+        }
         if (!modal && edit == null && (key == VrKeys.BUTTON_Y || dock.focused)) {
             val action = dock.onKey(if (cancel) VrKeys.BUTTON_B else key, event.action, repeat)
             when (action) {
@@ -151,7 +158,7 @@ internal class VrSceneActions(
         when (key) {
             VrKeys.BUTTON_X -> if (!repeat && item.enabled) item.options?.invoke()
             VrKeys.BUTTON_A, VrKeys.ENTER, VrKeys.DPAD_CENTER -> if (!repeat && item.enabled) {
-                if (item.field != null) editor = Editor(root, item.field)
+                if (item.field != null || item.input != null) editor = Editor(root, item.field, item.input)
                 else item.activate?.invoke()
             }
             else -> {

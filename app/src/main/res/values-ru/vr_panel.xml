@@ -26,4 +26,5 @@
     <string name="vr_tool_dusk">Сумерки</string>
     <string name="vr_tool_space">Космос</string>
     <string name="vr_tool_grid">Сетка</string>
+    <string name="vr_tool_single_eye_test">Тестовый режим для одного глаза</string>
 </resources>

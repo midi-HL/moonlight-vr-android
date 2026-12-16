@@ -155,7 +155,8 @@ internal class VrPageScene(
         }
         val hint = when {
             page.input -> R.string.vr_scene_input
-            modal -> R.string.vr_panel_hint
+            page.cards.getOrNull(index)?.adjust != null -> R.string.vr_panel_hint
+            modal -> R.string.vr_scene_confirm_hint
             else -> R.string.vr_scene_dock_hint
         }
         val extras = if (page.cards.getOrNull(index)?.options != null) "     X  " + activity.getString(R.string.vr_scene_tools) else ""

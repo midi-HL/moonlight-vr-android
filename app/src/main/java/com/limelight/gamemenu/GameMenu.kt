@@ -1406,6 +1406,60 @@ class GameMenu(
         }
         this.activeDialog = dialog
         this.activeComposeView = composeView
+        dialog.window?.decorView?.setTag(R.id.vr_sheet_model, com.limelight.vr.VrSheet {
+            val current = state.value
+            val cards = mutableListOf<com.limelight.vr.VrSceneCard>()
+            if (!current.isSubmenu) {
+                val video = current.bitrate
+                cards += com.limelight.vr.VrSceneCard("rate", getString(R.string.game_menu_tab_bitrate),
+                    getString(R.string.vr_scene_change), video.selectedBitrateKbps.toString() + " kbps",
+                    enabled = !video.bitrateUpdating, adjust = { direction ->
+                        val step = maxOf(1f, video.maxProgress / 100f)
+                        callbacks.onBitrateProgress((video.progress + direction * step).coerceIn(0f, video.maxProgress.toFloat()))
+                    }) { callbacks.onBitrateApply() }
+                cards += com.limelight.vr.VrSceneCard("adaptive", getString(R.string.title_adaptive_bitrate),
+                    status = getString(if (video.adaptiveBitrate) R.string.vr_scene_setting_on else R.string.vr_scene_setting_off)) {
+                    callbacks.onBitrateAdaptive(!video.adaptiveBitrate)
+                }
+                cards += com.limelight.vr.VrSceneCard("abr", getString(R.string.title_abr_mode),
+                    status = video.abrMode, activate = callbacks.onOpenAbrModeMenu)
+                cards += com.limelight.vr.VrSceneCard("size", getString(R.string.title_resolution_list),
+                    status = video.resolutionLabel, activate = callbacks.onOpenResolutionSheet)
+                cards += com.limelight.vr.VrSceneCard("fps", getString(R.string.title_fps_list),
+                    status = video.fpsLabel, activate = callbacks.onOpenFrameRateSheet)
+                cards += com.limelight.vr.VrSceneCard("layout", getString(R.string.title_screen_combination_mode),
+                    status = video.screenModeLabel, activate = callbacks.onOpenScreenModeSheet)
+                for (action in current.quickActions) {
+                    cards += com.limelight.vr.VrSceneCard("quick-" + action.id, action.label,
+                        enabled = action.enabled) { callbacks.onQuickAction(action.id) }
+                }
+            }
+            (current.options + current.superOptions + current.deviceQuickOptions).forEachIndexed { index, option ->
+                val control = option.inlineControl
+                if (control is InlineControl.Segmented) {
+                    control.segments.forEachIndexed { part, segment ->
+                        cards += com.limelight.vr.VrSceneCard("segment-$index-$part", segment.label,
+                            segment.subtitle ?: option.label, if (segment.selected) "✓" else "") {
+                            handleInlineSegmentClick(segment)
+                        }
+                    }
+                } else {
+                    val toggle = control as? InlineControl.Toggle
+                    val status = when {
+                        toggle != null -> getString(if (toggle.checked) R.string.vr_scene_setting_on else R.string.vr_scene_setting_off)
+                        option.selected -> "✓"
+                        option.showChevron -> "›"
+                        else -> ""
+                    }
+                    cards += com.limelight.vr.VrSceneCard("option-$index", option.label, option.subtitle.orEmpty(), status) {
+                        if (toggle?.toggleAction != null) handleInlineToggle(toggle)
+                        else handleComposeOptionClick(option, dialog)
+                    }
+                }
+            }
+            com.limelight.vr.VrScenePage("game/" + current.title, current.title, cards,
+                back = { handleDismissRequest(dialog) })
+        })
 
         setupDialogProperties(dialog)
 

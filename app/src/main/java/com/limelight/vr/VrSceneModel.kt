@@ -3,6 +3,8 @@ package com.limelight.vr
 import android.graphics.drawable.Drawable
 import android.widget.EditText
 
+internal class VrTextInput(val initial: String, val password: Boolean, val save: (String) -> Unit)
+
 internal data class VrSceneCard(
     val key: String,
     val title: String,
@@ -11,6 +13,7 @@ internal data class VrSceneCard(
     val icon: Drawable? = null,
     val enabled: Boolean = true,
     val field: EditText? = null,
+    val input: VrTextInput? = null,
     val options: (() -> Unit)? = null,
     val adjust: ((Int) -> Unit)? = null,
     val activate: (() -> Unit)? = null,
