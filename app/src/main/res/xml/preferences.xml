@@ -1366,6 +1366,10 @@
         android:order="15"
         android:layout="@layout/preference_category_material">
         <CheckBoxPreference
+            android:key="vr_single_eye_test_mode"
+            android:title="@string/vr_tool_single_eye_test"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="vr_enabled"
             android:title="@string/title_vr_enabled"
             android:summary="@string/summary_vr_enabled"

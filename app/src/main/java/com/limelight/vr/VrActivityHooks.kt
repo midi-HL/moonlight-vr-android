@@ -79,7 +79,7 @@ class VrActivityHooks(
                 kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_Y)) > VrSession.settings.gamepadDeadZone ||
                 kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_HAT_X)) > 0.5f ||
                 kotlin.math.abs(event.getAxisValue(VrKeys.AXIS_HAT_Y)) > 0.5f)) ensureControllerFocus()
-        if (VrInputDispatcher.dispatchMotion(activity, event, inDialog, inputState, delegate::dispatchKeyEvent)) return true
+        if (VrInputDispatcher.dispatchMotion(activity, event, inDialog, inputState, this::dispatchKeyEvent)) return true
         return delegate.dispatchGenericMotionEvent(event)
     }
 

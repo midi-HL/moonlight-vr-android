@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.limelight
 
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSceneCard
 import java.io.IOException
 import java.io.StringReader
 import java.util.HashSet
@@ -207,6 +209,23 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
     private var lastSettingsExpanded by mutableStateOf(false)
     private var reuseLastSettings by mutableStateOf(false)
     private lateinit var appViewTargetReminder: TextView
+
+    internal fun vrScenePage(): VrScenePage {
+        val adapter = appGridAdapter
+        val cards = adapter?.itemList?.mapIndexed { index, item ->
+            val art = adapter.getLoader()?.peekArt(item.app)
+            VrSceneCard(item.app.appId.toString(), item.app.appName,
+                if (item.isHidden) getString(R.string.perf_overlay_hidden) else "",
+                if (item.isRunning) getString(R.string.applist_menu_resume) else "",
+                art?.let { BitmapDrawable(resources, it) },
+                options = { showAppActionSheet(index, null) }) {
+                if (lastRunningAppId != 0) showAppActionSheet(index, null)
+                else startStreamWithLastSettingsIfEnabled(item)
+            }
+        }.orEmpty()
+        return VrScenePage("apps", getString(R.string.vr_scene_apps_title), cards,
+            computer?.name.orEmpty(), grid = true)
+    }
 
     // ==================== UI 组件 - 顶部下拉面板 & 显示器选择 ====================
     private lateinit var topPanelScrim: View

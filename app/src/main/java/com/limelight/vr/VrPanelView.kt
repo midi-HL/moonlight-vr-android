@@ -135,7 +135,7 @@ class VrPanelView(context: Context) : View(context) {
         canvas.drawText(label, x - text.measureText(label) / 2, y - (text.ascent() + text.descent()) / 2, text)
     }
 
-    internal fun drawDock(canvas: Canvas, selected: VrDockAction) {
+    internal fun drawDock(canvas: Canvas, selected: VrDockAction?) {
         toolBackground(canvas)
         for (action in VrDockAction.entries) {
             val x = 210f + action.ordinal * 360f
@@ -307,6 +307,7 @@ class VrPanelView(context: Context) : View(context) {
         VrSettingsStore.K_ALIGN_LINE -> R.string.title_vr_align_line
         VrSettingsStore.K_ENVIRONMENT -> R.string.vr_tool_environment
         VrSettingsStore.K_ENVIRONMENT_STYLE -> R.string.vr_tool_style
+        VrSettingsStore.K_SINGLE_EYE_TEST -> R.string.vr_tool_single_eye_test
         "vr_recenter_now" -> R.string.vr_panel_recenter
         "vr_exit" -> R.string.vr_panel_exit
         else -> R.string.vr_panel_title

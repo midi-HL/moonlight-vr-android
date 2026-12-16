@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.limelight
 
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSceneCard
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -189,7 +191,8 @@ internal class PcViewExitGate(private val timeoutMillis: Long = 2_000L) {
     }
 }
 
-class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listener, EasyTierController.VpnPermissionCallback {
+class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listener,
+    EasyTierController.VpnPermissionCallback {
 
     // Constants
     companion object {
@@ -707,8 +710,49 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
                 com.limelight.vr.VrSession.setEnabled(this@PcView, true)
             }
             isFocusable = true
+            visibility = if (com.limelight.vr.VrWindowPolicy.showVrEntryButton(
+                    com.limelight.vr.VrSession.enabled)) View.VISIBLE else View.GONE
         }
         root.addView(button)
+    }
+
+    internal fun onVrModeChanged(vrEnabled: Boolean) {
+        if (!vrEnabled) installVrEntryButton()
+        findViewById<ViewGroup>(android.R.id.content)?.findViewWithTag<View>(VR_BUTTON_TAG)?.let { button ->
+            button.visibility = if (com.limelight.vr.VrWindowPolicy.showVrEntryButton(vrEnabled))
+                View.VISIBLE else View.GONE
+        }
+    }
+
+    internal fun vrScenePage(): VrScenePage {
+        val hosts = if (::pcGridAdapter.isInitialized) pcGridAdapter.visibleHosts() else emptyList()
+        val cards = hosts.map { host ->
+            val details = host.details
+            val adding = PcGridAdapter.isAddComputerCard(host)
+            val state = when {
+                adding -> ""
+                details.state == ComputerDetails.State.UNKNOWN -> getString(R.string.vr_scene_wait)
+                details.state == ComputerDetails.State.OFFLINE -> getString(R.string.pcview_menu_header_offline)
+                details.pairState == PairState.PAIRED -> getString(R.string.pcview_menu_header_online)
+                else -> getString(R.string.scut_not_paired)
+            }
+            VrSceneCard(details.uuid ?: details.name.orEmpty(),
+                if (adding) getString(R.string.vr_scene_add_computer_title) else details.name.orEmpty(),
+                if (adding) getString(R.string.vr_scene_add_computer_subtitle) else details.activeAddress?.toString().orEmpty(),
+                state, ContextCompat.getDrawable(this, if (adding) R.drawable.phc_action_plus else R.drawable.phc_host),
+                options = {
+                    if (adding) showAddComputerActionSheet() else showHostActionSheet(details)
+                }) { activateHost(host) }
+        }
+        val allCards = cards + VrSceneCard("more-actions", getString(R.string.vr_scene_more_actions),
+            getString(R.string.vr_scene_more_actions_subtitle),
+            icon = ContextCompat.getDrawable(this, R.drawable.phc_list)) { vrMore() }
+        return VrScenePage("hosts", getString(R.string.vr_scene_computers_title), allCards,
+            getString(R.string.vr_scene_computers_subtitle), grid = true)
+    }
+
+    internal fun vrMore() {
+        findViewById<View>(R.id.pcToolbarMenuButton)?.let { showPcToolbarMenu(it) }
     }
 
     private fun showPcToolbarMenu(anchor: View) {
@@ -733,7 +777,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
                 if (com.limelight.vr.VrInputDispatcher.dispatchMotion(this@PcView, event, inDialog = true,
                     state = vrInputState) {
-                        super.dispatchKeyEvent(it)
+                        dispatchKeyEvent(it)
                     }) return true
                 return super.dispatchGenericMotionEvent(event)
             }
@@ -2298,6 +2342,9 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         integrator.setPrompt(getString(R.string.qr_scan_prompt))
         integrator.setBeepEnabled(false)
         integrator.setOrientationLocked(false)
+        if (com.limelight.vr.VrSession.enabled) {
+            integrator.setCaptureActivity(com.limelight.vr.VrScanActivity::class.java)
+        }
         integrator.initiateScan()
     }
 
@@ -3450,28 +3497,30 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
     }
 
     private fun setupListItemClick(listView: AbsListView) {
-        listView.setOnItemClickListener { _, view, pos, _ ->
-            val computer = pcGridAdapter.getItem(pos) as ComputerObject
+        listView.setOnItemClickListener { _, _, pos, _ ->
+            (pcGridAdapter.getItem(pos) as? ComputerObject)?.let(::activateHost)
+        }
+    }
 
-            if (PcGridAdapter.isAddComputerCard(computer)) {
-                showAddComputerActionSheet()
-                return@setOnItemClickListener
-            }
+    private fun activateHost(computer: ComputerObject) {
+        if (PcGridAdapter.isAddComputerCard(computer)) {
+            showAddComputerActionSheet()
+            return
+        }
 
-            if (computer.details.state == ComputerDetails.State.UNKNOWN
-                    || computer.details.state == ComputerDetails.State.OFFLINE) {
-                showHostActionSheet(computer.details)
-            } else if (computer.details.pairState != PairState.PAIRED) {
-                doPair(computer.details)
-            } else if (computer.details.hasMultipleLanAddresses()) {
-                showAddressSelectionDialog(computer.details)
+        if (computer.details.state == ComputerDetails.State.UNKNOWN
+                || computer.details.state == ComputerDetails.State.OFFLINE) {
+            showHostActionSheet(computer.details)
+        } else if (computer.details.pairState != PairState.PAIRED) {
+            doPair(computer.details)
+        } else if (computer.details.hasMultipleLanAddresses()) {
+            showAddressSelectionDialog(computer.details)
+        } else {
+            val temp = prepareComputerWithAddress(computer.details)
+            if (temp != null) {
+                doAppList(temp, newlyPaired = false, showHiddenGames = false)
             } else {
-                val temp = prepareComputerWithAddress(computer.details)
-                if (temp != null) {
-                    doAppList(temp, newlyPaired = false, showHiddenGames = false)
-                } else {
-                    showToast(getString(R.string.error_pc_offline))
-                }
+                showToast(getString(R.string.error_pc_offline))
             }
         }
     }
@@ -3551,6 +3600,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             }
             return
         }
+
 
         if (requestCode == ADD_COMPUTER_REQUEST_CODE) {
             if (resultCode == RESULT_OK) {

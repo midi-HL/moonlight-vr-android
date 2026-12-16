@@ -29,6 +29,22 @@ class VrOverlayHost(
     companion object { private const val TAG = "VrOverlayHost" }
 
     private var theaterView: VrTheaterView? = null
+    private var preview: VrMonoView? = null
+
+    internal fun markDirty() {
+        theaterView?.markDirty()
+        preview?.capture?.markDirty()
+    }
+
+    internal fun recenter() { theaterView?.recenter() }
+
+    internal fun onPageKeyEvent(event: android.view.KeyEvent, modal: Boolean): Boolean {
+        val mono = preview ?: return theaterView?.onPageKeyEvent(event, modal) == true
+        val dialog = VrSession.activeDialogDecors(decor).lastOrNull()
+        if (modal && dialog == null) return false
+        return mono.scene.actions.onKeyEvent(dialog ?: decor, dialog != null, event)
+    }
+
     private var installed = false
     private var released = false
     private var resumed = true
@@ -43,7 +59,7 @@ class VrOverlayHost(
     private val layoutGate = ViewTreeObserver.OnPreDrawListener {
         if (!released && resumed) {
             onWindowChanged()
-            if (theaterView == null && isWindowReady()) startTheater()
+            if (theaterView == null && preview == null && isWindowReady()) startTheater()
         }
         true
     }
@@ -61,12 +77,14 @@ class VrOverlayHost(
         if (released) return
         resumed = true
         theaterView?.resumePresentation()
+        preview?.capture?.resume()
         decor.invalidate()
     }
 
     fun pause() {
         resumed = false
         theaterView?.pausePresentation()
+        preview?.capture?.pause()
     }
 
     private fun isWindowReady(): Boolean = !activity.isFinishing && !activity.isDestroyed &&
@@ -75,6 +93,10 @@ class VrOverlayHost(
         activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     private fun startTheater() {
+        if (VrSession.shouldUseSingleEyePreview()) {
+            preview = VrMonoView(activity, decor).also { decor.addView(it, fullWindowLayout()) }
+            return
+        }
         val theater = VrTheaterView(activity, decor, activity is com.limelight.Game)
         theaterView = theater
         decor.addView(theater, fullWindowLayout())
@@ -86,6 +108,11 @@ class VrOverlayHost(
         if (released) return
         released = true
         if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnPreDrawListener(layoutGate)
+        preview?.let {
+            it.release()
+            decor.removeView(it)
+        }
+        preview = null
         val view = theaterView
         theaterView = null
         // Removing the view stops the GL thread. Release VR resources while it is still attached.

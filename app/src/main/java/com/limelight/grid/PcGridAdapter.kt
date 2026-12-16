@@ -221,6 +221,8 @@ class PcGridAdapter(
 
     fun isShowUnpairedDevices(): Boolean = showUnpairedDevices
 
+    internal fun visibleHosts(): List<PcView.ComputerObject> = getFilteredItems()
+
     private fun getFilteredItems(): List<PcView.ComputerObject> {
         if (showUnpairedDevices) return itemList
 

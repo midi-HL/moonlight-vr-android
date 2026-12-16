@@ -235,7 +235,8 @@ object VrInputDispatcher {
         val capturedByVr = VrSession.onKeyEvent(event, controllerKey, backOwnedByHost,
             captureUiMenuKeys = activity !is Game || inDialog,
             mouseOrSystemBack = mouseBack || event.flags and KeyEvent.FLAG_VIRTUAL_HARD_KEY != 0 ||
-                (event.deviceId < 0 && !controllerKey))
+                (event.deviceId < 0 && !controllerKey),
+            inDialog = inDialog)
         if (consumeCanceledTail(event) || capturedByVr) return true
         val nativeBack = event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE
         if (!VrSession.enabled || (!controllerKey && !nativeBack) || (activity is Game && !inDialog)) return deliver(event)

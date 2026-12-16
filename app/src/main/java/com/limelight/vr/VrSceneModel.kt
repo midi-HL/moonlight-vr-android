@@ -1,0 +1,32 @@
+package com.limelight.vr
+
+import android.graphics.drawable.Drawable
+import android.widget.EditText
+
+internal data class VrSceneCard(
+    val key: String,
+    val title: String,
+    val detail: String = "",
+    val status: String = "",
+    val icon: Drawable? = null,
+    val enabled: Boolean = true,
+    val field: EditText? = null,
+    val options: (() -> Unit)? = null,
+    val adjust: ((Int) -> Unit)? = null,
+    val activate: (() -> Unit)? = null,
+)
+
+internal data class VrScenePage(
+    val id: String,
+    val title: String,
+    val cards: List<VrSceneCard>,
+    val subtitle: String = "",
+    val grid: Boolean = false,
+    val input: Boolean = false,
+    val initial: Int = 0,
+    val back: (() -> Unit)? = null,
+) {
+    val columns get() = if (input) 10 else if (grid) 3 else 1
+    val capacity get() = if (input) 40 else if (grid) 6 else 5
+    val keys get() = cards.map { it.key }
+}

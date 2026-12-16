@@ -18,13 +18,16 @@ import com.google.cardboard.sdk.CardboardView
  * transparent GL layer on some devices (documented failure in OpenNOW-VR).
  * The 2D SurfaceViews are deliberately left alive behind the GL layer.
  */
-class VrTheaterView(context: Context, decor: View, private val isVideoHost: Boolean) : CardboardView(context) {
+class VrTheaterView(context: Context, private val decor: View, private val isVideoHost: Boolean) : CardboardView(context) {
     companion object { private const val TAG = "VrTheaterView" }
 
     private var requestedProfile = VrSession.settings.viewer
     private val viewerApi = VrCardboardViewApi.install(this, requestedProfile)
     val panelView = VrPanelView(context)
-    private val capture = VrWindowCapture(decor, panelView, isVideoHost)
+    private val pageScene = (context as? android.app.Activity)?.let { activity ->
+        VrPageScene(activity, VrSceneActions(activity, VrSession.homeDockSnapshot), isVideoHost)
+    }
+    private val capture = VrWindowCapture(decor, panelView, isVideoHost, pageScene)
     private val renderer = VrTheaterRenderer(capture, isVideoHost)
     private val trackerReadiness = VrTrackerReadiness(context)
     private var resumed = false
@@ -38,7 +41,7 @@ class VrTheaterView(context: Context, decor: View, private val isVideoHost: Bool
         renderer.configureTrackerReadiness(trackerReadiness::matches, { trackerDisplay.rotation })
         setRenderer(renderer)
         setKeepScreenOn(true)
-        setStereoRenderMode(true)
+        setStereoRenderMode(!VrSession.settings.singleEyeTestMode)
         hideTouchOverlay()
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
@@ -74,6 +77,17 @@ class VrTheaterView(context: Context, decor: View, private val isVideoHost: Bool
 
     fun markDirty() {
         if (!released && resumed && presentationActive) capture.markDirty()
+    }
+
+    fun setSingleEyeTestMode(enabled: Boolean) {
+        if (!released) setStereoRenderMode(!enabled)
+    }
+
+    internal fun onPageKeyEvent(event: android.view.KeyEvent, modal: Boolean): Boolean {
+        if (released || !VrSession.enabled) return false
+        val top = VrSession.activeDialogDecors(decor).lastOrNull()
+        if (modal && top == null) return false
+        return pageScene?.actions?.onKeyEvent(top ?: decor, top != null, event) == true
     }
 
     /** Keep the visible stereo surface/tracker through onPause; onStop owns final teardown. */

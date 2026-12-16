@@ -1,0 +1,37 @@
+<resources>
+    <string name="vr_scene_app_title">Moonlight VR</string>
+    <string name="vr_scene_computers_title">电脑</string>
+    <string name="vr_scene_computers_subtitle">选择要连接的电脑</string>
+    <string name="vr_scene_more_actions">更多操作</string>
+    <string name="vr_scene_more_actions_subtitle">恢复会话、显示未配对电脑或更改主题</string>
+    <string name="vr_scene_apps_title">应用</string>
+    <string name="vr_scene_apps_subtitle">选择要启动的游戏或桌面</string>
+    <string name="vr_scene_settings_title">设置</string>
+    <string name="vr_scene_settings_subtitle">使用手柄方向键与确认键</string>
+    <string name="vr_scene_add_computer_title">添加电脑</string>
+    <string name="vr_scene_add_computer_subtitle">输入主机地址并连接</string>
+    <string name="vr_scene_stream_title">串流</string>
+    <string name="vr_scene_setting_on">开启</string>
+    <string name="vr_scene_setting_off">关闭</string>
+    <string name="vr_scene_current_page">当前页面</string>
+    <string name="vr_scene_controller_hint">使用手柄浏览</string>
+    <string name="vr_scene_dialog">对话框</string>
+    <string name="vr_scene_confirm_hint">A 确认</string>
+    <string name="vr_scene_focus_hint">使用方向键</string>
+    <string name="vr_scene_hosts">主机</string>
+    <string name="vr_scene_back">返回</string>
+    <string name="vr_scene_recenter">居中</string>
+    <string name="vr_scene_dock_hint">Y 控制栏 · 方向键选择 · A 确认 · B 返回</string>
+    <string name="vr_scene_port">端口</string>
+    <string name="vr_scene_wait">正在等待数据…</string>
+    <string name="vr_scene_controls">控制栏</string>
+    <string name="vr_scene_adjust">编辑</string>
+    <string name="vr_scene_tools">选项</string>
+    <string name="vr_scene_done">完成</string>
+    <string name="vr_scene_jitter">网络抖动</string>
+    <string name="vr_scene_camera">正在启动摄像头…</string>
+    <string name="vr_scene_pages">LB / RB   翻页</string>
+    <string name="vr_scene_change">← →   调整</string>
+    <string name="vr_scene_search">搜索</string>
+    <string name="vr_scene_input">A  输入     X  删除     Y  完成     B  取消</string>
+</resources>

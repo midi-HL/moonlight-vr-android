@@ -46,6 +46,13 @@ internal object VrToolGeometry {
     fun build(screen: VrScreenGeometry.Mesh, dock: Boolean): Layout {
         val points = screen.positions
         var bottom = 0f
+        var left = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        for (i in points.indices step 3) {
+            left = minOf(left, points[i])
+            right = maxOf(right, points[i])
+        }
+        val centerX = (left + right) * .5f
         // Includes the closest edges of a curved screen. Fitted video lies inside this mesh.
         for (i in points.indices step 6) bottom = maxOf(bottom, atan2(-points[i + 1], -points[i + 2]))
         val halfHeight = halfWidth * (if (dock) DOCK_HEIGHT_PX else HEIGHT_PX) / WIDTH_PX
@@ -56,7 +63,7 @@ internal object VrToolGeometry {
         val vertices = FloatArray(12)
         for (i in 0..3) {
             val y = if (i % 2 == 0) -halfHeight else halfHeight
-            vertices[i * 3] = if (i < 2) -halfWidth else halfWidth
+            vertices[i * 3] = centerX + if (i < 2) -halfWidth else halfWidth
             vertices[i * 3 + 1] = -DISTANCE * s + y * c
             vertices[i * 3 + 2] = -DISTANCE * c - y * s
         }

@@ -12,7 +12,11 @@ object VrKeys {
     const val ACTION_UP = 1
 
     const val BACK = 4
+    const val ESCAPE = 111
     const val MENU = 82
+    const val SHIFT_LEFT = 59
+    const val SHIFT_RIGHT = 60
+    const val META_SHIFT_ON = 0x1
     const val ENTER = 66
     const val DPAD_UP = 19
     const val DPAD_DOWN = 20
@@ -23,6 +27,7 @@ object VrKeys {
     const val BUTTON_A = 96
     const val BUTTON_B = 97
     const val BUTTON_X = 99
+    const val BUTTON_Y = 100
     const val BUTTON_L1 = 102
     const val BUTTON_R1 = 103
     const val BUTTON_START = 108
@@ -39,7 +44,7 @@ object VrKeys {
     const val AXIS_HAT_X = 15
     const val AXIS_HAT_Y = 16
 
-    /** Hold START+SELECT or MODE to open the VR settings panel. */
+    /** Hold START+SELECT / MODE or physical MENU+SHIFT to open VR controls. */
     const val MENU_LONG_PRESS_MS = 500L
 
     /** Native focus navigation keys, including D-pad keys sent by keyboard-source pads. */

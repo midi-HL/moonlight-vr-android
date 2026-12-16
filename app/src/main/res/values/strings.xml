@@ -2544,7 +2544,7 @@ Tap again to replace it.</string>
     <!-- VR whole-window projection -->
     <string name="category_vr">VR view · All screens</string>
     <string name="title_vr_enabled">Enable VR view</string>
-    <string name="summary_vr_enabled">Press L1 + R1 together to enter VR. While streaming in VR, hold START + SELECT or MODE to open the controls, then press A for the VR keyboard.</string>
+    <string name="summary_vr_enabled">Press L1 + R1 together to enter VR. Hold START + SELECT, MODE, or physical MENU + SHIFT to open VR controls. On application pages press Y to focus the VR dock.</string>
     <string name="summary_vr_environment">Show a scene behind the virtual screen throughout the app</string>
     <string name="summary_vr_environment_style">0 Dusk horizon, 1 Deep space, 2 Minimal grid</string>
     <string name="title_vr_scale">Screen size</string>

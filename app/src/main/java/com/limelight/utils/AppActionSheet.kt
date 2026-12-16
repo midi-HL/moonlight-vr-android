@@ -1,5 +1,8 @@
 package com.limelight.utils
 
+import com.limelight.vr.VrSceneCard
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSheet
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -180,6 +183,21 @@ object AppActionSheet {
     ): Dialog {
         val dialog = ComponentDialog(context, R.style.AppActionSheetStyle)
         var selectedAction: Action? = null
+        val vrSheet = VrSheet {
+            VrScenePage("sheet-" + System.identityHashCode(dialog), title.toString(),
+                actions.map { action ->
+                    VrSceneCard(action.id.toString(), action.title.toString(), action.description?.toString().orEmpty(),
+                        action.trailingText?.toString() ?: if (action.checked == true) "✓" else "",
+                        enabled = action.enabled) {
+                        if (selectedAction == null && action.enabled && dialog.isShowing) {
+                            selectedAction = action
+                            dialog.dismiss()
+                            onAction(action)
+                        }
+                    }
+                }, listOfNotNull(subtitle, supportingText).joinToString(" · "),
+                initial = initialActionPosition(actions, initialActionId).focusIndex ?: 0)
+        }
         val focusRequestToken = mutableIntStateOf(0)
         val composeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -207,7 +225,7 @@ object AppActionSheet {
         }
 
         dialog.setOnDismissListener { onDismiss?.invoke(selectedAction) }
-        prepareDialog(dialog, composeView)
+        prepareDialog(dialog, composeView, vrSheet = vrSheet)
         composeView.post { focusRequestToken.intValue++ }
         return dialog
     }
@@ -250,6 +268,29 @@ object AppActionSheet {
     ): Dialog {
         val dialog = ComponentDialog(context, R.style.AppActionSheetStyle)
         var completed = false
+        var selection = actions.filter { it.checked == true }.mapTo(linkedSetOf()) { it.id }.toSet()
+        val vrSheet = VrSheet {
+            val choices = actions.map { action ->
+                VrSceneCard(action.id.toString(), action.title.toString(), action.description?.toString().orEmpty(),
+                    if (action.id in selection) "✓" else "○", enabled = action.enabled) {
+                    val next = if (action.id in selection) selection - action.id else selection + action.id
+                    if (next.size >= minimumSelectionCount || next.size > selection.size) {
+                        selection = next
+                        onSelectionChanged?.invoke(next)
+                    }
+                }
+            }
+            val buttons = buildList {
+                add(VrSceneCard("ok", confirmLabel.toString(), enabled = selection.size >= minimumSelectionCount) {
+                    if (!completed) { completed = true; dialog.dismiss(); onConfirm(selection) }
+                })
+                add(VrSceneCard("cancel", cancelLabel.toString()) { dialog.dismiss() })
+                if (resetLabel != null && onReset != null) add(VrSceneCard("reset", resetLabel.toString()) {
+                    if (!completed) { completed = true; dialog.dismiss(); onReset() }
+                })
+            }
+            VrScenePage("multi-" + System.identityHashCode(dialog), title.toString(), choices + buttons)
+        }
         val focusRequestToken = mutableIntStateOf(0)
         val composeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
@@ -308,7 +349,7 @@ object AppActionSheet {
             completed = true
             onDismiss?.invoke()
         }
-        prepareDialog(dialog, composeView)
+        prepareDialog(dialog, composeView, vrSheet = vrSheet)
         composeView.post { focusRequestToken.intValue++ }
         return dialog
     }
@@ -318,7 +359,8 @@ object AppActionSheet {
         dialog: ComponentDialog,
         contentView: ComposeView,
         fullScreen: Boolean = false,
-        hostWindow: Window? = null
+        hostWindow: Window? = null,
+        vrSheet: VrSheet? = null,
     ) {
         val resolvedHostWindow = hostWindow ?: (contentView.context as? Activity)?.window
 
@@ -338,6 +380,7 @@ object AppActionSheet {
             ))
         }
         dialog.setContentView(dialogContent)
+        vrSheet?.let { dialog.window?.decorView?.setTag(R.id.vr_sheet_model, it) }
         dialog.setCanceledOnTouchOutside(true)
         dialog.setOnKeyListener { _, keyCode, event ->
             UiDismissKeyHandler.handle(event.action, keyCode, dialog::cancel)
@@ -366,6 +409,8 @@ object AppActionSheet {
         }
 
         dialog.show()
+        // Some dialog themes create their Window decor only during show().
+        vrSheet?.let { dialog.window?.decorView?.setTag(R.id.vr_sheet_model, it) }
         com.limelight.vr.VrSession.registerDialog(dialog)
         dialog.window?.let { window ->
             window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)

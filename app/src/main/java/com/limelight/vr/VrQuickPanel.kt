@@ -1,5 +1,6 @@
 package com.limelight.vr
 
+import com.limelight.BuildConfig
 import kotlin.math.roundToInt
 
 /**
@@ -20,7 +21,7 @@ object VrQuickPanel {
         val format: (Float) -> String = { "%.2f".format(it) },
     )
 
-    val rows: List<Row> = listOf(
+    private val baseRows: List<Row> = listOf(
         Row(VrSettingsStore.K_ENABLED, "VR 视图", Kind.TOGGLE),
         Row(VrSettingsStore.K_SCALE, "幕布大小", Kind.RANGE, VrSettings.MIN_SCALE, VrSettings.MAX_SCALE, 0.05f) { "%.2fx".format(it) },
         Row(VrSettingsStore.K_DISTANCE, "幕布距离", Kind.RANGE, VrSettings.MIN_DISTANCE, VrSettings.MAX_DISTANCE, 0.1f) { "%.2fm".format(it) },
@@ -54,6 +55,10 @@ object VrQuickPanel {
         Row("vr_exit", "退出 VR", Kind.ACTION),
     )
 
+    val rows: List<Row> = if (BuildConfig.DEBUG) baseRows + Row(
+        VrSettingsStore.K_SINGLE_EYE_TEST, "单眼视角测试", Kind.TOGGLE,
+    ) else baseRows
+
     fun valueOf(settings: VrSettings, key: String): Float = when (key) {
         VrSettingsStore.K_ENABLED -> if (settings.enabled) 1f else 0f
         VrSettingsStore.K_SCALE -> settings.screenScale
@@ -75,6 +80,7 @@ object VrQuickPanel {
         VrSettingsStore.K_ALIGN_LINE -> if (settings.showCenterAlignmentLine) 1f else 0f
         VrSettingsStore.K_ENVIRONMENT -> if (settings.environmentEnabled) 1f else 0f
         VrSettingsStore.K_ENVIRONMENT_STYLE -> settings.environmentStyle.toFloat()
+        VrSettingsStore.K_SINGLE_EYE_TEST -> if (settings.singleEyeTestMode) 1f else 0f
         else -> 0f
     }
 
@@ -108,6 +114,7 @@ object VrQuickPanel {
             VrSettingsStore.K_ALIGN_LINE -> settings.copy(showCenterAlignmentLine = v >= 0.5f)
             VrSettingsStore.K_ENVIRONMENT -> settings.copy(environmentEnabled = v >= 0.5f)
             VrSettingsStore.K_ENVIRONMENT_STYLE -> settings.copy(environmentStyle = v.roundToInt())
+            VrSettingsStore.K_SINGLE_EYE_TEST -> settings.copy(singleEyeTestMode = v >= 0.5f)
             else -> settings
         }.sanitized()
     }

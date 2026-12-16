@@ -26,4 +26,5 @@
     <string name="vr_tool_dusk">黄昏</string>
     <string name="vr_tool_space">深空</string>
     <string name="vr_tool_grid">网格</string>
+    <string name="vr_tool_single_eye_test">单眼视角测试</string>
 </resources>

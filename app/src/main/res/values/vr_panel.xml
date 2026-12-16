@@ -28,4 +28,5 @@
     <string name="vr_tool_dusk">Dusk</string>
     <string name="vr_tool_space">Space</string>
     <string name="vr_tool_grid">Grid</string>
+    <string name="vr_tool_single_eye_test">Single-eye test mode</string>
 </resources>

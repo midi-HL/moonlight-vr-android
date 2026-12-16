@@ -165,6 +165,19 @@ class VrCoreTest {
     }
 
     @Test
+    fun debugSingleEyeModeIsAQuickPanelToggleAndDoesNotChangeStereoDefaults() {
+        assertFalse(VrSettings.DEFAULT.singleEyeTestMode)
+        assertTrue(VrSettingsStore.isVrKey(VrSettingsStore.K_SINGLE_EYE_TEST))
+        val row = VrQuickPanel.rows.firstOrNull { it.key == VrSettingsStore.K_SINGLE_EYE_TEST }
+        if (com.limelight.BuildConfig.DEBUG) {
+            assertTrue(row != null)
+            assertTrue(VrQuickPanel.toggle(checkNotNull(row), VrSettings.DEFAULT).singleEyeTestMode)
+        } else {
+            assertTrue(row == null)
+        }
+    }
+
+    @Test
     fun statelessScrollWindowAlwaysContainsSelection() {
         val size = VrQuickPanel.rows.size
         for (selected in 0 until size) {

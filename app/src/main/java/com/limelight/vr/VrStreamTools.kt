@@ -9,6 +9,12 @@ internal class VrStreamTools {
     var keyboard: VrKeyboard? = null
         private set
 
+    fun openSettings() {
+        keyboard = null
+        dockAction = VrDockAction.SETTINGS
+        tool = VrTool.SETTINGS
+    }
+
     fun move(dx: Int, dy: Int) {
         when (tool) {
             VrTool.DOCK -> {

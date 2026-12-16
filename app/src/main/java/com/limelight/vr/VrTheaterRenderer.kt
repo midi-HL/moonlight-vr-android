@@ -192,6 +192,7 @@ class VrTheaterRenderer(
     private var meshDirty = true
     private var frameSettings = VrSession.settings
     private var frameTool: VrTool? = null
+    private var frameDockVisible = false
     private var toolPositions: FloatBuffer? = null
     private val toolLift = VrMatrix4.identity()
     private val liftedHead = VrMatrix4.identity()
@@ -307,18 +308,28 @@ class VrTheaterRenderer(
         displayBasis = rotation
     }
 
-    override fun onNewFrame(headTransform: HeadTransform) {
+    override fun onNewFrame(headTransform: HeadTransform) = beginFrame(headTransform)
+
+    internal fun beginFrame(headTransform: HeadTransform?) {
         // Both eyes and final composition must use one settings snapshot.
         frameSettings = VrSession.settings
         val panelSnapshot = VrSession.panelSnapshot
-        if (frameTool != panelSnapshot.tool) {
+        if (frameTool != panelSnapshot.tool || framePanelOpen != panelSnapshot.open) {
             toolLayout = null
             toolPositions = null
             meshDirty = true
         }
         frameTool = panelSnapshot.tool
         framePanelOpen = panelSnapshot.open
+        val dockVisible = capture.hasDock && VrSession.enabled && !panelSnapshot.open
+        if (dockVisible != frameDockVisible) meshDirty = true
+        frameDockVisible = dockVisible
         framePanelGeneration = panelSnapshot.generation
+        if (headTransform != null) readPose(headTransform)
+        uploadFrame()
+    }
+
+    private fun readPose(headTransform: HeadTransform) {
         headTransform.getQuaternion(nextHeadQuaternion, 0)
         val x = nextHeadQuaternion[0]
         val y = nextHeadQuaternion[1]
@@ -334,6 +345,9 @@ class VrTheaterRenderer(
             hasHeadPose = poseStartup.ready
             if (hasHeadPose && (recenterPending || (basisReadyNow && frameSettings.recenterOnEnter))) recenter()
         }
+    }
+
+    private fun uploadFrame() {
         // One capture per FRAME, not per eye. Both onDrawEye calls use the same
         // uploaded GL texture, so consuming on each eye would drop half the UI.
         capture.consume()?.let { bitmap ->
@@ -388,12 +402,14 @@ class VrTheaterRenderer(
         recenterPending = false
     }
 
-    override fun onDrawEye(eye: CardboardView.Eye) {
+    override fun onDrawEye(eye: CardboardView.Eye) = drawView(eye.getEyeFromHead(), eye.getPerspective(0.1f, 100f))
+
+    internal fun drawView(eyeFromHead: FloatArray, projection: FloatArray) {
         val s = frameSettings
         val tracking = s.headTrackingEnabled && hasHeadPose
         if (s.screenScale != lastScale || s.screenDistanceMeters != lastDistance ||
             s.curvature != lastCurvature || s.verticalFlip != lastVerticalFlip ||
-            (frameTool != null && tracking != lastTracking)) meshDirty = true
+            ((framePanelOpen || frameDockVisible) && tracking != lastTracking)) meshDirty = true
         if (meshDirty && (textureWidth > 0 || frameTool != null || hasVideoFrame)) {
             // A hardware-only window can fail capture before our first UI upload.
             val aspect = if (textureWidth > 0) textureWidth.toFloat() / textureHeight
@@ -401,8 +417,6 @@ class VrTheaterRenderer(
             lastTracking = tracking
             rebuildMesh(aspect)
         }
-        val eyeFromHead = eye.getEyeFromHead()
-        val projection = eye.getPerspective(0.1f, 100f)
         val panelProgram = panel
 
         // The SDK owns the framebuffer and eye viewport. These layers are composited in order.
@@ -443,10 +457,9 @@ class VrTheaterRenderer(
 
         if (isQuickPanelFrameVisible() && panelProgram != null) {
             // Stream tools share scene rotation so that looking down reveals them.
-            if (frameTool == null) VrMatrix4.multiplyInto(mvpMatrix, projection, eyeFromHead)
             enableBitmapBlending()
             drawQuad(panelProgram, mvpMatrix, 1f, GLES20.GL_TEXTURE_2D, quickPanelTextureId,
-                if (frameTool != null) toolPositions else quickPanelPositions, quickPanelTexCoords, 4)
+                if (toolLayout != null) toolPositions else quickPanelPositions, quickPanelTexCoords, 4)
         }
         GLES20.glDisable(GLES20.GL_BLEND)
     }
@@ -522,7 +535,7 @@ class VrTheaterRenderer(
         }
     }
 
-    internal fun isQuickPanelFrameVisible(): Boolean = framePanelOpen && hasQuickPanelFrame &&
+    internal fun isQuickPanelFrameVisible(): Boolean = (framePanelOpen || frameDockVisible) && hasQuickPanelFrame &&
         uploadedPanelGeneration == framePanelGeneration
 
     private fun uploadQuickPanel(frame: VrPanelCaptureFrame) {
@@ -567,42 +580,50 @@ class VrTheaterRenderer(
         return false
     }
 
-    private fun placeTool(mesh: VrScreenGeometry.Mesh) {
-        val tool = frameTool ?: return
-        val layout = VrToolGeometry.build(mesh, dock = tool == VrTool.DOCK)
+    private fun placeTool(mesh: VrScreenGeometry.Mesh, dock: Boolean = frameTool == VrTool.DOCK) {
+        if (!framePanelOpen && !frameDockVisible) {
+            toolLayout = null
+            toolPositions = null
+            return
+        }
+        val layout = VrToolGeometry.build(mesh, dock = dock)
         toolLayout = layout
         toolPositions = direct(layout.positions)
     }
 
     private fun rebuildMesh(aspect: Float) {
         val s = frameSettings
-        val scale = if (frameTool != null) VrToolGeometry.scaleForTools(s, aspect, lastTracking)
+        val scale = if (framePanelOpen || frameDockVisible) VrToolGeometry.scaleForTools(s, if (isVideoHost && videoAspect > 0f) videoAspect else aspect, lastTracking)
             else s.screenScale
         val mesh = VrScreenGeometry.build(
             scale = scale,
             distance = s.screenDistanceMeters,
             verticalOffset = 0f,
-            curvature = s.curvature,
+            curvature = if (isVideoHost) 0f else s.curvature,
             aspect = aspect,
         )
-        placeTool(mesh)
+        val fittedVideoMesh = if (isVideoHost) VrScreenGeometry.buildStreamVideo(
+            scale = scale,
+            distance = s.screenDistanceMeters,
+            videoAspect = videoAspect.takeIf { it.isFinite() && it > 0f }
+                ?: VrScreenGeometry.DEFAULT_ASPECT,
+        ) else null
+        // The stream dock follows the actual video edges, which may differ from
+        // the Android window ratio on ultrawide (21:9) streams.
+        placeTool(fittedVideoMesh ?: mesh, dock = frameTool == VrTool.DOCK || frameDockVisible)
         lastScale = s.screenScale
         lastDistance = s.screenDistanceMeters
         lastCurvature = s.curvature
         lastVerticalFlip = s.verticalFlip
         meshDirty = false
-        vertexCount = mesh.vertexCount
-        positionBuffer = direct(mesh.positions)
+        val surface = if (isVideoHost && textureWidth == 480 && textureHeight == 800)
+            VrScreenGeometry.telemetry(checkNotNull(fittedVideoMesh)) else mesh
+        vertexCount = surface.vertexCount
+        positionBuffer = direct(surface.positions)
         // GLUtils uploads bitmap row zero to V=0. The bitmap mesh already maps its top to V=0.
-        texCoordBuffer = direct(mesh.texCoords)
+        texCoordBuffer = direct(surface.texCoords)
         if (isVideoHost) {
-            val videoMesh = VrScreenGeometry.buildFittedVideo(
-                scale = scale,
-                distance = s.screenDistanceMeters,
-                curvature = s.curvature,
-                sceneAspect = aspect,
-                videoAspect = videoAspect,
-            )
+            val videoMesh = checkNotNull(fittedVideoMesh)
             videoVertexCount = videoMesh.vertexCount
             videoPositionBuffer = direct(videoMesh.positions)
             // Transform or flip video independently of the Android UI.

@@ -3362,12 +3362,17 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
     }
 
+    // VR owns an independent telemetry pane. It must not disappear when the
+    // phone-only performance overlay is disabled.
+    internal fun vrPerformance() = latestPerfInfo?.takeIf { connected }
+
     override fun onPerfUpdateV(performanceInfo: PerformanceInfo) {
         if (framegenCapture != null) {
             framegenAdaptiveController.onPerformanceInfo(performanceInfo)
         }
         enrichFramegenPerformanceInfo(performanceInfo)
         performanceOverlayManager?.updatePerformanceInfo(performanceInfo)
+        if (VrSession.enabled) latestPerfInfo = performanceInfo
     }
 
     override fun isPerfOverlayVisible(): Boolean {

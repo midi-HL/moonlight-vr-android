@@ -1,6 +1,8 @@
 @file:Suppress("DEPRECATION")
 package com.limelight.preferences
 
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSceneCard
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
@@ -336,6 +338,12 @@ class StreamSettings : ThemedAppCompatActivity() {
 
         // 设置版本号
         setupVersionInfo()
+    }
+
+    internal fun vrScenePage(): VrScenePage {
+        val fragment = supportFragmentManager.findFragmentById(R.id.preference_container) as? SettingsFragment
+        return fragment?.takeIf { it.view != null }?.vrScenePage() ?:
+            VrScenePage("settings", getString(R.string.vr_scene_settings_title), emptyList())
     }
 
     private fun applyNavigationBarInsets() {
@@ -1365,6 +1373,66 @@ class StreamSettings : ThemedAppCompatActivity() {
         private var categoryPositions: IntArray = IntArray(0)
         private var categoryPositionsValid = false
         private var adapterDataObserver: RecyclerView.AdapterDataObserver? = null
+
+        private var vrCategory: String? = null
+
+        // Keep the manager and its change listeners authoritative. The VR cursor never
+        // needs a RecyclerView holder, including for options far below the fold.
+        @SuppressLint("RestrictedApi")
+        internal fun vrScenePage(): VrScenePage {
+            val categories = categoryList.filter { it.isVisible }
+            val detail = activeSettingsScreenKey?.let { findPreference<PreferenceScreen>(it) }
+            val section = detail ?: categories.firstOrNull { it.key == vrCategory }
+            if (section == null) {
+                return VrScenePage("settings", getString(R.string.vr_scene_settings_title),
+                    categories.map { category ->
+                        val key = category.key.orEmpty()
+                        VrSceneCard(key, category.title.toString(),
+                            icon = ContextCompat.getDrawable(requireContext(), getIconForCategory(key))) {
+                            vrCategory = key
+                        }
+                    }, getString(R.string.vr_scene_settings_subtitle), grid = true)
+            }
+            val cards = mutableListOf<VrSceneCard>()
+            fun append(group: PreferenceGroup) {
+                for (i in 0 until group.preferenceCount) {
+                    val pref = group.getPreference(i)
+                    if (!pref.isVisible) continue
+                    if (pref is PreferenceGroup && pref !is PreferenceScreen) {
+                        append(pref)
+                        continue
+                    }
+                    val value = when (pref) {
+                        is androidx.preference.TwoStatePreference -> getString(if (pref.isChecked)
+                            R.string.vr_scene_setting_on else R.string.vr_scene_setting_off)
+                        is ListPreference -> pref.entry?.toString().orEmpty()
+                        is SeekBarPreference -> pref.formatDisplayValue(pref.currentValue)
+                        else -> ""
+                    }
+                    val summary = pref.summary?.toString().orEmpty()
+                    val seek = pref as? SeekBarPreference
+                    cards += VrSceneCard(pref.key ?: "row-" + cards.size, pref.title?.toString().orEmpty(),
+                        summary.takeUnless { it == value }.orEmpty(), value,
+                        enabled = pref.isEnabled && (pref.isSelectable || seek != null),
+                        adjust = seek?.let { bar -> { direction ->
+                            val step = (bar.keyStepSize.takeIf { it > 0 } ?: bar.stepSize).coerceAtLeast(1)
+                            val next = (bar.currentValue + direction * step).coerceIn(bar.minValue, bar.maxValue)
+                            if (next != bar.currentValue && bar.callChangeListener(next)) bar.setProgress(next)
+                        } }) {
+                        when {
+                            pref is PreferenceScreen -> openSettingsScreen(pref.key)
+                            seek != null -> Unit
+                            else -> pref.performClick()
+                        }
+                    }
+                }
+            }
+            append(section)
+            return VrScenePage("settings/" + section.key, section.title.toString(), cards,
+                getString(R.string.vr_scene_settings_title), back = {
+                    if (detail != null) closeSettingsScreen() else vrCategory = null
+                })
+        }
         @Volatile
         private var developerUnlockVerificationRunning = false
         @Volatile
@@ -3236,7 +3304,9 @@ class StreamSettings : ThemedAppCompatActivity() {
             PreferenceConfiguration.initializeDeviceDefaults(requireContext())
             setPreferencesFromResource(R.xml.preferences, null)
             val screen = preferenceScreen
-            if (!com.limelight.vr.VrSession.isSupported()) {
+            findPreference<Preference>(com.limelight.vr.VrSettingsStore.K_SINGLE_EYE_TEST)?.isVisible =
+                com.limelight.BuildConfig.DEBUG
+            if (!com.limelight.vr.VrSession.isSupported() && !com.limelight.BuildConfig.DEBUG) {
                 findPreference<Preference>(com.limelight.vr.VrSettingsStore.K_ENABLED)?.apply {
                     isEnabled = false
                     setSummary(R.string.vr_unavailable)
@@ -4171,6 +4241,7 @@ class StreamSettings : ThemedAppCompatActivity() {
                     is SeekBarPreference -> preference.refreshCurrentValue()
                     is CheckBoxPreference -> when (preference.key) {
                         com.limelight.vr.VrSettingsStore.K_ENABLED -> settings.enabled
+                        com.limelight.vr.VrSettingsStore.K_SINGLE_EYE_TEST -> settings.singleEyeTestMode
                         com.limelight.vr.VrSettingsStore.K_HEAD -> settings.headTrackingEnabled
                         com.limelight.vr.VrSettingsStore.K_CENTERED -> settings.viewer.centered
                         com.limelight.vr.VrSettingsStore.K_ENVIRONMENT -> settings.environmentEnabled

@@ -37,6 +37,7 @@ object VrSettingsStore {
     const val K_ALIGN_LINE = "vr_center_alignment_line"
     const val K_ENVIRONMENT = "vr_environment"
     const val K_ENVIRONMENT_STYLE = "vr_environment_style"
+    const val K_SINGLE_EYE_TEST = "vr_single_eye_test_mode"
 
     private const val M = 1000
     private const val VIEWER_VERSION = "vr_viewer_version"
@@ -96,6 +97,7 @@ object VrSettingsStore {
             showCenterAlignmentLine = p.getBoolean(K_ALIGN_LINE, VrSettings.DEFAULT.showCenterAlignmentLine),
             environmentEnabled = p.getBoolean(K_ENVIRONMENT, VrSettings.DEFAULT.environmentEnabled),
             environmentStyle = p.getInt(K_ENVIRONMENT_STYLE, VrSettings.DEFAULT.environmentStyle),
+            singleEyeTestMode = p.getBoolean(K_SINGLE_EYE_TEST, false),
         ).sanitized()
     }
 
@@ -122,6 +124,7 @@ object VrSettingsStore {
             .putBoolean(K_ALIGN_LINE, s.showCenterAlignmentLine)
             .putBoolean(K_ENVIRONMENT, s.environmentEnabled)
             .putInt(K_ENVIRONMENT_STYLE, s.environmentStyle)
+            .putBoolean(K_SINGLE_EYE_TEST, s.singleEyeTestMode)
             .apply()
     }
 
@@ -140,7 +143,7 @@ object VrSettingsStore {
         K_ENABLED, K_SCALE, K_DISTANCE, K_BRIGHTNESS, K_CURVATURE,
         K_HEAD, K_HEAD_SENS, K_DEAD_ZONE, K_REPEAT, K_IPD, K_RECENTER,
         K_SCREEN_TO_LENS, K_TRAY, K_CENTERED, K_DISTORTION_K1, K_DISTORTION_K2,
-        K_V_FLIP, K_ALIGN_LINE, K_ENVIRONMENT, K_ENVIRONMENT_STYLE -> true
+        K_V_FLIP, K_ALIGN_LINE, K_ENVIRONMENT, K_ENVIRONMENT_STYLE, K_SINGLE_EYE_TEST -> true
         else -> false
     }
 

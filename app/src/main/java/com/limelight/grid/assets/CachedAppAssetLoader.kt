@@ -105,6 +105,8 @@ class CachedAppAssetLoader(
         memoryLoader.clearCache()
     }
 
+    internal fun peekArt(app: NvApp) = memoryLoader.loadBitmapFromCache(LoaderTuple(computer, app))?.bitmap
+
     fun getBitmapFromCache(tuple: LoaderTuple): ScaledBitmap? {
         return diskLoader.loadBitmapFromCache(tuple, scalingDivider.toInt())
     }

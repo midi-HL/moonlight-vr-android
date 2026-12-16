@@ -25,6 +25,8 @@ data class VrSettings(
     val environmentEnabled: Boolean = DEFAULT.environmentEnabled,
     /** 0 = dusk horizon + grid floor, 1 = deep space, 2 = minimal dark grid. */
     val environmentStyle: Int = DEFAULT.environmentStyle,
+    /** Debug-only flat-eye presentation for desktop simulator screenshots. */
+    val singleEyeTestMode: Boolean = DEFAULT.singleEyeTestMode,
 ) {
     /** Compatibility value only. Magnification is entirely in the scene geometry. */
     val zoomScale: Float get() = 1f
@@ -58,6 +60,7 @@ data class VrSettings(
             showCenterAlignmentLine = false,
             environmentEnabled = true,
             environmentStyle = 0,
+            singleEyeTestMode = false,
         )
         // At 2.2 m the size slider alone spans about 51°–85°.
         const val MIN_SCALE = 0.75f

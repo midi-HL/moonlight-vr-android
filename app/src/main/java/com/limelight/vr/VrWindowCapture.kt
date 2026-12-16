@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PorterDuff
+import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -13,11 +14,13 @@ import kotlin.math.roundToInt
 internal data class VrPanelCaptureFrame(val bitmap: Bitmap, val generation: Long)
 
 /** Captures the application and quick controls separately for the GL thread. */
-class VrWindowCapture(
+class VrWindowCapture internal constructor(
     private val source: View,
     private val panel: VrPanelView,
     private val isVideoHost: Boolean,
+    private val pageScene: VrPageScene? = null,
 ) {
+    internal val hasDock = isVideoHost || (pageScene != null && source.context !is VrScanActivity)
     private val handler = Handler(Looper.getMainLooper())
     private val sceneFrames = Frames()
     private val panelFrames = Frames()
@@ -30,6 +33,9 @@ class VrWindowCapture(
     private var lastPanelIndex = -1
     private var lastPanelEditing = false
     private var lastPanelGeneration = -1L
+    private var lastPanelStreamDock: Boolean? = null
+    private var lastPanelDockSelection: VrDockAction? = null
+    private var lastDockFocus = -1
     private var reportedDrawFailure = false
 
     private val tick = object : Runnable {
@@ -97,15 +103,33 @@ class VrWindowCapture(
     }
 
     private fun captureScene(width: Int, height: Int) {
+        if (pageScene != null) {
+            val top = VrSession.captureFloatingWindows(source).lastOrNull()
+            // Query only the focused model so the underlying window cannot cancel a dialog editor.
+            val image = if (isVideoHost && top == null) sceneFrames.obtain(480, 800) else sceneFrames.obtain(1600, 900)
+            image.eraseColor(Color.TRANSPARENT)
+            try {
+                val target = Canvas(image)
+                if (top == null) pageScene.drawPage(target, source, false)
+                else pageScene.drawDialog(target, top.decor, top.dimAmount)
+                sceneFrames.publish(image)
+                reportedDrawFailure = false
+            } catch (e: IllegalArgumentException) {
+                sceneFrames.giveBack(image)
+                if (!reportedDrawFailure) Log.w(TAG, "VR scene draw failed", e)
+                reportedDrawFailure = true
+            }
+            return
+        }
         val scale = minOf(1f, MAX_SCENE_EDGE.toFloat() / maxOf(width, height))
         val bitmap = sceneFrames.obtain((width * scale).roundToInt().coerceAtLeast(1),
             (height * scale).roundToInt().coerceAtLeast(1))
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-        canvas.scale(scale, scale)
         try {
             // SurfaceView pixels never enter a software Canvas. Do not change its
             // visibility to exclude it: that can tear down the producer Surface.
+            canvas.scale(scale, scale)
             source.draw(canvas)
             source.getLocationOnScreen(sourceLocation)
             VrSession.captureFloatingWindows(source).forEach { floating ->
@@ -138,29 +162,36 @@ class VrWindowCapture(
 
     private fun capturePanel() {
         val state = VrSession.panelSnapshot
-        if (!state.open) {
+        val staticStreamDock = !state.open && hasDock && VrSession.enabled
+        val home = if (staticStreamDock && !isVideoHost) pageScene else null
+        val dockFocus = home?.actions?.dock?.takeIf { it.focused }?.selectedIndex ?: -1
+        if (!state.open && !staticStreamDock) {
             lastPanelSettings = null
             return
         }
         val settings = VrSession.settings
         val index = VrSession.selectedIndex
         val editing = VrSession.editing
-        val aspect = if (source.width > source.height && source.height > 0) {
+        val panelTool = state.tool ?: if (staticStreamDock) VrTool.DOCK else if (pageScene != null) VrTool.SETTINGS else null
+        val aspect = if (panelTool == null && source.width > source.height && source.height > 0) {
             source.width.toFloat() / source.height
         } else VrScreenGeometry.DEFAULT_ASPECT
-        val width = if (state.tool == null) PANEL_WIDTH else VrToolGeometry.WIDTH_PX
-        val height = when (state.tool) {
+        val width = if (panelTool == null) PANEL_WIDTH else VrToolGeometry.WIDTH_PX
+        val height = when (panelTool) {
             null -> (PANEL_WIDTH / aspect).roundToInt().coerceAtLeast(1)
             VrTool.DOCK -> VrToolGeometry.DOCK_HEIGHT_PX
             else -> VrToolGeometry.HEIGHT_PX
         }
-        if (height == lastPanelHeight && settings == lastPanelSettings && index == lastPanelIndex &&
-            editing == lastPanelEditing && state.generation == lastPanelGeneration) return
+        val dockSelection = VrSession.streamTools?.dockAction
+        if (dockFocus == lastDockFocus && height == lastPanelHeight && settings == lastPanelSettings && index == lastPanelIndex &&
+            editing == lastPanelEditing && state.generation == lastPanelGeneration &&
+            staticStreamDock == lastPanelStreamDock && dockSelection == lastPanelDockSelection) return
         val bitmap = panelFrames.obtain(width, height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-        when (state.tool) {
-            VrTool.DOCK -> panel.drawDock(canvas, checkNotNull(VrSession.streamTools).dockAction)
+        when (panelTool) {
+            VrTool.DOCK -> if (home != null) home.drawDock(canvas) else panel.drawDock(canvas,
+                if (state.open) checkNotNull(VrSession.streamTools).dockAction else null)
             VrTool.KEYBOARD -> panel.drawKeyboard(canvas, checkNotNull(VrSession.streamTools?.keyboard))
             VrTool.SETTINGS -> panel.drawStreamSettings(canvas, settings, index, editing)
             null -> {
@@ -169,11 +200,14 @@ class VrWindowCapture(
             }
         }
         panelFrames.publish(bitmap, state.generation)
+        lastDockFocus = dockFocus
         lastPanelHeight = height
         lastPanelSettings = settings
         lastPanelIndex = index
         lastPanelEditing = editing
         lastPanelGeneration = state.generation
+        lastPanelStreamDock = staticStreamDock
+        lastPanelDockSelection = dockSelection
     }
 
     // Each bitmap is owned by just one thread. GL returns it after the upload.

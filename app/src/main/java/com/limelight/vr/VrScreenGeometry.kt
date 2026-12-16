@@ -60,6 +60,21 @@ object VrScreenGeometry {
         return build(scale * widthFraction, distance, 0f, curvature * widthFraction, aspect)
     }
 
+    /** The source owns the height. Never fit video into the Android decor or a telemetry column. */
+    fun buildStreamVideo(scale: Float, distance: Float, videoAspect: Float): Mesh =
+        build(scale, distance, 0f, 0f, videoAspect)
+
+    /** Keep all four telemetry corners beyond the right video edge, at the same depth. */
+    internal fun telemetry(video: Mesh): Mesh {
+        val p = video.positions
+        val h = minOf(p[4], -p[2] * .32f)
+        val w = h * .6f
+        val left = p[6] - p[2] * .04f
+        val pane = build(w / BASE_HALF_WIDTH, -p[2], 0f, 0f, .6f)
+        for (i in pane.positions.indices step 3) pane.positions[i] += left + w
+        return pane
+    }
+
     /**
      * @param scale         screenScale from VrSettings (the headline "make it bigger" control)
      * @param distance      distance in metres in front of the camera

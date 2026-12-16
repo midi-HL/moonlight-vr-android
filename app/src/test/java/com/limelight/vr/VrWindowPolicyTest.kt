@@ -20,4 +20,9 @@ class VrWindowPolicyTest {
     @Test fun missingBoundsWaitForLayoutInsteadOfRejectingLandscape() {
         assertFalse(VrWindowPolicy.rejectsMultiWindow(true, true, 0, 0))
     }
+    @Test
+    fun vrEntryButtonIsAvailableOnlyInTwoDimensionalMode() {
+        assertTrue(VrWindowPolicy.showVrEntryButton(vrEnabled = false))
+        assertFalse(VrWindowPolicy.showVrEntryButton(vrEnabled = true))
+    }
 }

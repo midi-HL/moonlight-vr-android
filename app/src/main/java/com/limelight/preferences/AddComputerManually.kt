@@ -1,5 +1,7 @@
 package com.limelight.preferences
 
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSceneCard
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -64,6 +66,18 @@ class AddComputerManually : ThemedActivity() {
     private lateinit var hostText: EditText
     private lateinit var portText: EditText
     private lateinit var addPcButton: Button
+
+    internal fun vrScenePage(): VrScenePage = VrScenePage("address",
+        getString(R.string.vr_scene_add_computer_title),
+        listOf(
+            VrSceneCard("host", getString(R.string.addpc_host_hint),
+                hostText.error?.toString().orEmpty(), hostText.text.toString().ifBlank { "—" },
+                field = hostText, enabled = !addingComputer),
+            VrSceneCard("port", getString(R.string.vr_scene_port),
+                portText.error?.toString().orEmpty(), portText.text.toString().ifBlank { getString(R.string.addpc_port_hint) },
+                field = portText, enabled = !addingComputer),
+            VrSceneCard("connect", addPcButton.text.toString(), enabled = !addingComputer) { handleDoneEvent() },
+        ), getString(R.string.vr_scene_add_computer_subtitle))
     @Volatile private var managerBinder: ComputerManagerService.ComputerManagerBinder? = null
     private val computersToAdd = LinkedBlockingQueue<String>()
     private val addThreadLock = Any()

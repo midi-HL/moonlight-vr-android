@@ -72,6 +72,43 @@ class VrToolGeometryTest {
     }
 
     @Test
+    fun streamDockFollowsTheFittedUltrawideVideoInsteadOfThePhoneWindow() {
+        val scale = 1f
+        val distance = 2.2f
+        val curvature = .5f
+        val window = VrScreenGeometry.build(scale, distance, 0f, curvature, 16f / 9)
+        val wideVideo = VrScreenGeometry.buildFittedVideo(scale, distance, curvature, 16f / 9, 21f / 9)
+        val windowDock = VrToolGeometry.build(window, dock = true)
+        val streamDock = VrToolGeometry.build(wideVideo, dock = true)
+
+        val windowGap = pitches(windowDock.positions).min() - pitches(window.positions).max()
+        val streamGap = pitches(streamDock.positions).min() - pitches(wideVideo.positions).max()
+        assertEquals(3.0, windowGap, 0.001)
+        assertEquals(3.0, streamGap, 0.001)
+        assertTrue("21:9 video must have a shorter vertical extent than the 16:9 window",
+            pitches(wideVideo.positions).max() - pitches(wideVideo.positions).min() <
+                pitches(window.positions).max() - pitches(window.positions).min())
+    }
+
+    @Test
+    fun streamVideoKeepsItsSourceRatioAndLeavesSpaceForTelemetryAndControls() {
+        for (ratio in listOf(16f / 9, 21f / 9, 32f / 9)) {
+            val mesh = VrScreenGeometry.buildStreamVideo(1f, 2.2f, ratio)
+            val p = mesh.positions
+            assertEquals(4, mesh.vertexCount)
+            assertEquals(-VrScreenGeometry.halfWidth(1f), p[0], .0001f)
+            assertEquals(-p[0], p[6], .0001f)
+            assertEquals(ratio, (p[6] - p[0]) / (p[4] - p[1]), .0001f)
+            assertEquals(p[2], p[11], .0001f)
+            val stats = VrScreenGeometry.telemetry(mesh).positions
+            assertTrue(stats[0] > p[6])
+            assertEquals(p[2], stats[2], .0001f)
+            val dock = VrToolGeometry.build(mesh, dock = true)
+            assertEquals(3.0, pitches(dock.positions).min() - pitches(p).max(), .001)
+        }
+    }
+
+    @Test
     fun sharedLiftPreservesGapAndKeepsLargeCurvedScreenControlsReachable() {
         val screen = VrScreenGeometry.build(VrSettings.MAX_SCALE, VrSettings.MIN_DISTANCE, 0f, 1f, 4f / 3)
         for (dock in listOf(false, true)) {

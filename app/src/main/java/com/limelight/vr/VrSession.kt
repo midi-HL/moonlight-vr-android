@@ -54,6 +54,9 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     @Volatile private var app: Application? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val router = VrGamepadRouter()
+    private val menuShiftShortcut = VrMenuShiftShortcut()
+    private val homeDock = VrHomeDockRouter()
+    private val pageOwnedKeyUps = mutableMapOf<Pair<Int, Int>, Long>()
     private val driverSnapshots = VrDriverSnapshotRouter()
     @Volatile private var activeActivity: Activity? = null
     private var activeHost: VrOverlayHost? = null
@@ -78,6 +81,10 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     @Volatile private var panelState = PanelState(open = false, generation = 0L)
     val panelOpen: Boolean get() = panelState.open
     internal val panelSnapshot: PanelState get() = panelState
+    internal val homeDockSnapshot: VrHomeDockRouter get() = homeDock
+    private fun forgetPageKeyUps(deviceId: Int) {
+        pageOwnedKeyUps.keys.removeAll { it.first == deviceId }
+    }
     @Volatile var selectedIndex: Int = 0
         private set
     @Volatile var editing: Boolean = false
@@ -89,9 +96,10 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     @Volatile var onWindowDirty: (() -> Unit)? = null
 
     private var holdRunnable: Runnable? = null
+    private var shiftHold: Runnable? = null
 
     /** The bundled Cardboard library contains arm64 native code only and requires GLES 3.0. */
-    fun isSupported(): Boolean {
+    internal fun hasNativeRuntimeSupport(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !Process.is64Bit() ||
             !Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")
         ) return false
@@ -99,6 +107,15 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             ?.deviceConfigurationInfo?.reqGlEsVersion ?: return false
         return glVersion >= 0x00030000
     }
+
+    /** Debug builds can use the mono GL preview on emulators without Cardboard's arm64 ABI. */
+    fun isSupported(): Boolean = supports(settings)
+
+    internal fun shouldUseSingleEyePreview(): Boolean = com.limelight.BuildConfig.DEBUG &&
+        settings.singleEyeTestMode && !hasNativeRuntimeSupport()
+
+    private fun supports(value: VrSettings): Boolean = hasNativeRuntimeSupport() ||
+        (com.limelight.BuildConfig.DEBUG && value.singleEyeTestMode)
 
     fun install(application: Application) {
         if (!attached.compareAndSet(false, true)) return
@@ -122,7 +139,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     }
 
     private fun filterUnsupportedSettings(value: VrSettings): VrSettings {
-        if (value.enabled && !isSupported()) return value.copy(enabled = false)
+        if (value.enabled && !supports(value)) return value.copy(enabled = false)
         val activity = activeActivity
         if (value.enabled && activity != null && rejectsCurrentMultiWindow(activity)) {
             showWindowRequirement(activity)
@@ -141,6 +158,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         val wasEnabled = enabled
         settings = clean
         enabled = clean.enabled
+        activeHost?.theaterView()?.setSingleEyeTestMode(clean.singleEyeTestMode)
+        (activeActivity as? com.limelight.PcView)?.onVrModeChanged(enabled)
         if (wasEnabled != enabled) (activeActivity as? com.limelight.Game)?.syncFloatBallVisibility()
         router.vrEnabled = enabled
         router.deadZone = clean.gamepadDeadZone
@@ -151,6 +170,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             setPanelOpen(false)
             restoreAllWindows()
         }
+        if (wasEnabled && !enabled) cancelShiftHold()
         if (!wasEnabled && enabled) {
             com.limelight.utils.VrToast.dismissAll()
             syncLocalImeWindowPolicy()
@@ -161,7 +181,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     }
 
     fun setEnabled(context: Context, value: Boolean) {
-        if (value && !isSupported()) {
+        if (value && !supports(settings)) {
             Log.w(TAG, "VR requires Android 7.0+, a compatible 64-bit runtime, and OpenGL ES 3.0")
             return
         }
@@ -220,6 +240,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     fun setPanelOpen(value: Boolean) {
         val previous = panelState
         if (previous.open == value) return
+        if (value) homeDock.resetFocus()
         VrInputDispatcher.cancelNativeWindows()
         router.panelOpen = value
         editing = false
@@ -235,6 +256,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     internal fun onStreamStopped(game: Game) {
         if (activeActivity !== game) return
+        cancelShiftHold()
         router.cancelStreamMenuHold(::cancelHold)
         streamAxes.clear()
         if (streamTools != null) setPanelOpen(false)
@@ -295,7 +317,52 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         backOwnedByHost: Boolean,
         captureUiMenuKeys: Boolean = false,
         mouseOrSystemBack: Boolean = false,
+        inDialog: Boolean = false,
     ): Boolean {
+        val key = event.deviceId to event.keyCode
+        if (event.action == KeyEvent.ACTION_UP && pageOwnedKeyUps[key] == event.downTime) {
+            pageOwnedKeyUps.remove(key)
+            homeDock.onKey(event.keyCode, event.action, false)
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.repeatCount == 0) pageOwnedKeyUps.remove(key)
+            else if (pageOwnedKeyUps[key] == event.downTime && event.keyCode !in VrKeys.FOCUS_KEYS) return true
+            if (enabled && !panelOpen && (activeActivity !is Game || inDialog) &&
+                (isControllerKey || event.keyCode in VrKeys.FOCUS_KEYS || event.keyCode == VrKeys.ENTER ||
+                    event.keyCode == VrKeys.ESCAPE) &&
+                activeHost?.onPageKeyEvent(event, inDialog) == true) {
+                pageOwnedKeyUps[key] = event.downTime
+                onWindowDirty?.invoke()
+                return true
+            }
+        }
+        if (enabled && (!isControllerKey || menuShiftShortcut.ownsMenu(event.deviceId) ||
+                event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) || event.keyCode == VrKeys.SHIFT_LEFT ||
+                event.keyCode == VrKeys.SHIFT_RIGHT || (event.keyCode == VrKeys.MENU &&
+                    (event.metaState and VrKeys.META_SHIFT_ON != 0 || menuShiftShortcut.isShiftHeld(event.deviceId)))) &&
+            (event.keyCode == VrKeys.MENU || event.keyCode == VrKeys.SHIFT_LEFT ||
+                event.keyCode == VrKeys.SHIFT_RIGHT)) {
+            when (menuShiftShortcut.onKey(
+                event.keyCode,
+                event.action,
+                event.deviceId,
+                event.repeatCount > 0,
+                event.metaState and VrKeys.META_SHIFT_ON != 0,
+            )) {
+                VrMenuShiftShortcut.Command.ARM -> {
+                    armMenuShiftHold()
+                    // Keep the physical Shift DOWN/UP pair with Android. Only MENU is reserved.
+                    return event.keyCode == VrKeys.MENU
+                }
+                VrMenuShiftShortcut.Command.CANCEL -> {
+                    cancelShiftHold(reset = false)
+                    return event.keyCode == VrKeys.MENU
+                }
+                VrMenuShiftShortcut.Command.CONSUMED -> return true
+                VrMenuShiftShortcut.Command.PASS_THROUGH -> Unit
+            }
+        }
         val command = if (event.keyCode == VrKeys.BACK) {
             router.onBackKey(event.action, event.deviceId, event.downTime, event.repeatCount > 0,
                 event.isCanceled, mouseOrSystemBack, backOwnedByHost, captureUiMenuKeys)
@@ -304,6 +371,30 @@ object VrSession : Application.ActivityLifecycleCallbacks {
                 event.repeatCount > 0, captureUiMenuKeys, downTime = event.downTime)
         }
         return handle(command)
+    }
+
+    private fun cancelShiftHold(reset: Boolean = true) {
+        shiftHold?.let { mainHandler.removeCallbacks(it) }
+        shiftHold = null
+        if (reset) menuShiftShortcut.reset()
+    }
+
+    private fun armMenuShiftHold() {
+        cancelShiftHold(reset = false)
+        val runnable = Runnable {
+            shiftHold = null
+            if (enabled && activeActivity != null && menuShiftShortcut.onHoldElapsed()) {
+                setPanelOpen(!panelOpen)
+                val tools = streamTools
+                if (tools != null) {
+                    tools.openSettings()
+                    panelState = PanelState(true, panelState.generation + 1L, VrTool.SETTINGS)
+                    onWindowDirty?.invoke()
+                }
+            }
+        }
+        shiftHold = runnable
+        mainHandler.postDelayed(runnable, VrKeys.MENU_LONG_PRESS_MS)
     }
 
     fun onBackInvoked(): Boolean {
@@ -344,6 +435,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             mainHandler.post { onDriverDisconnected(sourceId) }
             return
         }
+        forgetPageKeyUps(sourceId)
         driverSnapshots.forget(sourceId) { key -> handle(router.onKey(key, VrKeys.ACTION_UP, true, sourceId)) }
     }
 
@@ -711,6 +803,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         streamAxes.clear()
         onWindowInputCanceled()
         cancelHold()
+        cancelShiftHold()
         router.reset()
     }
 
@@ -720,7 +813,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         // menu hold used to cancel the gesture outright, so START+SELECT
         // appeared to work on some screens and not others. Keep an armed,
         // still-held gesture alive across the handoff.
-        if (!router.isMenuHoldArmed()) cancelHold()
+        if (!router.isMenuHoldArmed() && !menuShiftShortcut.isArmed()) cancelHold()
         router.cancelWindowInputPreservingMenu()
         tapCancelled = true
     }
@@ -763,12 +856,14 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityResumed(activity: Activity) {
         if (activeActivity !== activity) {
+            homeDock.resetFocus()
             if (panelState.tool != null) setPanelOpen(false)
             activeHost?.pause()
             clearSystemBackRegistration()
             cancelPendingInput()
         }
         activeActivity = activity
+        if (activity is com.limelight.PcView) activity.onVrModeChanged(enabled)
         if (enabled && rejectsCurrentMultiWindow(activity)) {
             setEnabled(activity, false)
             showWindowRequirement(activity)
@@ -807,8 +902,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     /** Paused hosts retain their visible projection; only the resumed host owns live callbacks. */
     private fun bindActiveCallbacks() {
         val host = activeHost
-        onRecenter = host?.let { { it.theaterView()?.recenter() } }
-        onWindowDirty = host?.let { { it.theaterView()?.markDirty() } }
+        onRecenter = host?.let { { it.recenter() } }
+        onWindowDirty = host?.let { { it.markDirty() } }
     }
 
     override fun onActivityDestroyed(activity: Activity) {
