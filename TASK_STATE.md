@@ -2,11 +2,13 @@
 
 ## ACTIVE · 2026-12-18 辰星 23:07 真机反馈修复
 
-完整原文 `../feedback-vr-20261217-2307-verbatim.txt` 已从头读完。当前分支 `vr/reset-20261216`，基线 `a938c7546fd80399a55ceff4c8764b075a10d555`。候选 `d2bc5c7af5fca474605026ba27c8f8bdac3b1585` 已推送。匹配 Actions `50137891803` 的主任务成功，JVM、lint、原生和 APK 均通过；单眼控制任务仅剩两个确定问题，现已在工作树修复，待新 SHA 验证。`VrSession.applyImmersive()` 对无窗口测试 Activity 安全跳过，VR 编辑器在原 Activity 的原生输入框短暂重绑时保留编辑状态，避免符号页返回时退出到地址页。辰星电脑关机，不连接、不拉起远程桌面或笔记本会话。容器本机没有已连接 ADB 设备。仅有的 Windows 共享模拟器不操作，继续使用带锁的 GitHub Actions headless AVD。
+完整原文 `../feedback-vr-20261217-2307-verbatim.txt` 已读完。当前分支 `vr/reset-20261216`，基线 `a938c7546fd80399a55ceff4c8764b075a10d555`，修复候选已收口到 `55e74cfa0acab5c2d1e4e0075cc199d34c379e0c`，工作树干净且 `vr-target/vr/reset-20261216` 一致。对应 GitHub Actions `50166836814` 已完成且成功，两个任务均通过。主任务完成 JVM、lint、原生回归、APK 与身份/签名校验，单眼任务完成隔离 headless Android 11 AVD，并通过页面场景 4 项、串流工具 3 项、串流页面 2 项、指定回中 1 项、网页 1 项、视频比例 1 项和完整单眼旅程 1 项。产物包含单眼证据、设备测试包和 JVM 报告，当前证据目录为外层 `../audit-reset/mono-50166836814/`，Actions 运行页面为 https://github.com/midi-HL/moonlight-vr-android/actions/runs/50166836814 。
 
-本轮已修改 VR 自动回中按启用周期只消费一次、扫码页锁横屏且不因方向变更重建、从 ZXing TextureView 节流取 480px RGB 预览并保留低频灰度兜底；串流键盘改成文本/符号/完整 PC 三层，MENU+Shift 短按切换键盘、长按仍打开设置，并把手柄 X/Y 实际接入层切换。设置编辑器使用 10 列 QWERTY/符号页和 4×4 数字页，焦点键 ID 去重、输入预览、彩色 A/X/Y/B 提示。页面和弹窗内容裁切到同一圆角安全面板。
+本轮已修复并验证 23:07 反馈对应的视角和生命周期问题。VR 自动回中按一次启用周期消费，跨 Activity/页面切换不会再次把视角拉回中心，手动回中与自动 epoch 同一稳定姿态只消费一次。扫码页固定横屏并保留配置变化，使用 ZXing 解码帧的低分辨率彩色 TextureView 预览并保留低频灰度兜底，退出和错误路径释放资源。串流键盘提供文本、符号和完整 PC 三层，MENU+Shift 短按开关、长按仍进快捷设置，X/Y 实际切层，US 键盘 Shift 映射和宿主按键回归已覆盖。设置编辑器提供固定行列、文字预览、数字页、删除/完成和彩色 A/X/Y/B 提示。所有 VR 页面和弹窗统一圆角安全面板裁切，串流视频按源比例保持直角和黑边，信息面板与操作条移到画面外。
 
-新增布局、层切换、回中与扫码节流测试，圆角像素检查和单眼编辑器符号页截图。主审查中发现并修正了四项问题：符号层启用 Shift 时标签曾显示底层数字，现保持与实际输出字符一致；手动回中已排队时会短路自动 epoch 消费，现于首个稳定姿态时仍消费一次性标记；手柄 `KEYCODE_MENU` 初始事件曾绕过 Shift 快捷键，现 VR 时先截获菜单键并补无窗口组合键仪器回归；X/Y 接线误把设备/按键配对键当整数，现改用 `event.keyCode`。另移除了 VrStreamToolsTest 的重复测试定义。独立分区复审又发现 TEXT 层逗号/句点及符号层多项按键的 Shift 标注不全，以及符号页星号用宿主未映射的 KEYCODE_STAR；现改为正确 US 键盘 Shift 映射、星号使用 Shift+8，并扩展宿主映射回归覆盖三层键盘。扫码页 manifest/运行横屏与配置变化标记已加到单眼测试断言，符号页返回文本层也加截图内容断言，圆角测试现检查四角。Actions 将新增执行 `VrStreamToolsRuntimeTest`、`VrStreamPageRuntimeTest` 与 `VrPoseStartupRuntimeTest#pendingManualCenterConsumesTheAutomaticEpochAtTheSameStablePose`。截至本条，主审查与 GPT‑6.3 Astra 分区只读复审完成，发现的问题均已修并补回归。XML/YAML 解析和 git diff --check 通过，仍未跑 Gradle/JVM/lint 或设备测试。下一步复查最新完整 diff，再提交并推送 `vr-target/vr/reset-20261216`，核验匹配 SHA 的完整 CI 和单眼截图。之后按原流程执行全工程独立审查、修复回归、最终构建、发布和 Telegram 交付。先前预览版结果不作为本轮测试证据。原始视频未在当前工作区找到，真实头显、物理扫码、蓝牙手柄与 Sunshine 实串流仍待辰星后续验收。
+主代理已复查本轮 37 个改动路径的完整 diff、相邻调用链、输入释放配对、Activity 生命周期、资源释放、XML/YAML 和 `git diff --check`。没有连接辰星笔记本，也没有弹窗或抢占共享模拟器。真实头显双眼、物理相机、实体蓝牙手柄、Sunshine 配对和真实网络串流仍不在容器可证明范围。当前还未发布本轮 APK 或发送本轮 Telegram。
+
+下一步是将 VR review 版本号提升为 `12.15.0-vr.20261218` / versionCode `121500007`，提交并推送后核验该最终 SHA 的完整 Actions。Actions 全绿后创建唯一绑定该 SHA 的 `vr-target` 预发布 Release，下载逐文件核对并更新外层交付记录，再按原流程向辰星 Telegram 发送一次。本次不重跑已完成的旧 SHA 或旧 Actions。
 
 ## 2026-12-17 VR 重制预览版已交付，等待验收
 
