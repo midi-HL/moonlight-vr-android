@@ -71,6 +71,8 @@ internal class VrSceneActions(
             private set
         var symbolsPage = false
             private set
+        var hasSwitchedLayer = false
+            private set
         val symbols = if (numeric) buildString {
             append("1234567890")
             if (allowDecimal) append('.')
@@ -86,8 +88,14 @@ internal class VrSceneActions(
         fun press(key: VrSceneKeyboardLayout.Key): Boolean {
             when (key.action) {
                 VrSceneKeyboardLayout.Action.SHIFT -> shifted = !shifted
-                VrSceneKeyboardLayout.Action.SYMBOLS -> symbolsPage = true
-                VrSceneKeyboardLayout.Action.TEXT -> symbolsPage = false
+                VrSceneKeyboardLayout.Action.SYMBOLS -> {
+                    symbolsPage = true
+                    hasSwitchedLayer = true
+                }
+                VrSceneKeyboardLayout.Action.TEXT -> {
+                    symbolsPage = false
+                    hasSwitchedLayer = true
+                }
                 VrSceneKeyboardLayout.Action.SPACE -> if (!numeric) value += " "
                 VrSceneKeyboardLayout.Action.DELETE -> delete()
                 VrSceneKeyboardLayout.Action.CLEAR -> value = ""
@@ -156,7 +164,8 @@ internal class VrSceneActions(
             }
             return VrScenePage("edit-" + edit.symbols.length, activity.getString(R.string.vr_scene_keyboard),
                 cards, edit.field?.hint?.toString().orEmpty(), grid = true, input = true,
-                initial = if (edit.numeric) 0 else 20, keyboardColumns = if (edit.numeric) 4 else 10,
+                initial = if (edit.numeric || edit.hasSwitchedLayer) 0 else 20,
+                keyboardColumns = if (edit.numeric) 4 else 10,
                 keyboardRows = edit.keyboardRows.size,
                 inputPreview = if (hidden) "•".repeat(edit.value.length) + "│" else edit.value + "│")
         }
