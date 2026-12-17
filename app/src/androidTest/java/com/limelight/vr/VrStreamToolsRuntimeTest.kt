@@ -98,7 +98,8 @@ class VrStreamToolsRuntimeTest {
                 view.drawKeyboard(canvas, keys)
                 assertEquals("@", keys.label(keys.selected))
                 val (digitX, digitY) = keyCenter(keys)
-                assertEquals(Color.rgb(37, 100, 168), panel.getPixel(digitX, digitY))
+                assertEquals("The focused digit keeps the keyboard focus fill",
+                    Color.rgb(76, 39, 60), panel.getPixel(digitX, digitY))
                 assertEquals(0, Color.alpha(panel.getPixel(0, 0)))
             }
             File(context.cacheDir, "vr-keyboard.png").outputStream().use { stream ->

@@ -615,7 +615,11 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     /** Keep native Android IME windows out of the scene whenever their Activity is projected. */
     private fun syncLocalImeWindowPolicy() {
         val activities = (hosts.keys + listOfNotNull(activeActivity)).distinct()
-        activities.forEach { activity -> applyLocalImeWindowPolicy(activity.window, enabled) }
+        activities.forEach { activity ->
+            // Headless tests and Activity instances during attach can have no Window yet.
+            // There is no IME surface to mask in that state.
+            runCatching { activity.window }.getOrNull()?.let { applyLocalImeWindowPolicy(it, enabled) }
+        }
         dialogDecors.toList().forEach { entry ->
             val owner = entry.owner.get() ?: return@forEach
             val window = entry.window?.get() ?: return@forEach

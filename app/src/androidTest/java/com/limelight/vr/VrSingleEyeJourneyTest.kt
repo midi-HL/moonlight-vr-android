@@ -192,7 +192,8 @@ class VrSingleEyeJourneyTest {
             repeat(9) { key(VrKeys.DPAD_RIGHT) }
             key(VrKeys.BUTTON_A)
             photo("07b-editor-symbols")
-            key(VrKeys.DPAD_DOWN)
+            repeat(40) { key(VrKeys.DPAD_LEFT) }
+            repeat(3) { key(VrKeys.DPAD_DOWN) }
             key(VrKeys.BUTTON_A)
             photo("07c-editor-text")
             inst.runOnMainSync {
