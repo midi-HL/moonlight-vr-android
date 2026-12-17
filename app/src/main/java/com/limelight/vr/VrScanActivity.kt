@@ -13,6 +13,7 @@ import android.view.KeyEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.createBitmap
 import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.Result
@@ -83,7 +84,7 @@ class VrScanActivity : Activity() {
                                 pixels[row * outWidth + column] = (value * 0x010101) or -0x1000000
                             }
                         }
-                        val next = Bitmap.createBitmap(pixels, outWidth, outHeight, Bitmap.Config.ARGB_8888)
+                        val next = createBitmap(pixels, outWidth, outHeight, Bitmap.Config.ARGB_8888)
                         runOnUiThread {
                             if (owner == generation && !isFinishing && !isDestroyed) {
                                 if (SystemClock.elapsedRealtime() - lastColorPreviewMs >= 500L) {

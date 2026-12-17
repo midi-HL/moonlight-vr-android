@@ -22,7 +22,6 @@
     <string name="vr_tool_settings">Settings</string>
     <string name="vr_tool_center">Recenter</string>
     <string name="vr_tool_close">Close</string>
-    <string name="vr_tool_hint">D-pad / stick to move    A Type    B Close</string>
     <string name="vr_tool_keyboard_text_layer">Text</string>
     <string name="vr_tool_keyboard_symbols_layer">Symbols</string>
     <string name="vr_tool_keyboard_pc_layer">PC keys</string>

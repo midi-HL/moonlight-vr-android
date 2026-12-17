@@ -20,7 +20,6 @@
     <string name="vr_tool_settings">Настройки</string>
     <string name="vr_tool_center">По центру</string>
     <string name="vr_tool_close">Закрыть</string>
-    <string name="vr_tool_hint">Стик или крестовина    A Ввод    B Закрыть</string>
     <string name="vr_tool_keyboard_text_layer">Текст</string>
     <string name="vr_tool_keyboard_symbols_layer">Символы</string>
     <string name="vr_tool_keyboard_pc_layer">Клавиши ПК</string>

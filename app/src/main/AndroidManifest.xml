@@ -199,6 +199,7 @@
             android:name=".vr.VrScanActivity" android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboard|keyboardHidden"
+            tools:ignore="DiscouragedApi"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
         <activity
             android:name=".PcView"

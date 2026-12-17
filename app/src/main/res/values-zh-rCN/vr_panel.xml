@@ -20,7 +20,6 @@
     <string name="vr_tool_settings">快捷设置</string>
     <string name="vr_tool_center">居中</string>
     <string name="vr_tool_close">关闭</string>
-    <string name="vr_tool_hint">方向键 / 摇杆移动    A 输入    B 关闭</string>
     <string name="vr_tool_keyboard_text_layer">文本</string>
     <string name="vr_tool_keyboard_symbols_layer">符号</string>
     <string name="vr_tool_keyboard_pc_layer">电脑按键</string>
