@@ -43,7 +43,7 @@ class VrKeyboardTest {
         // assertion does not select the later `#` cell with the same code.
         assertTrue(keyboard.focusAt(0, 3))
         assertEquals("$", keyboard.label(keyboard.selected))
-        assertEquals(VrKeyboard.Stroke(KeyEvent.KEYCODE_3, listOf(Modifier.SHIFT)), keyboard.confirm())
+        assertEquals(VrKeyboard.Stroke(KeyEvent.KEYCODE_4, listOf(Modifier.SHIFT)), keyboard.confirm())
 
         keyboard.focusRequired(-3) // ABC
         assertNull(keyboard.confirm())
