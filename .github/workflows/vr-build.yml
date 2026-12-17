@@ -314,7 +314,14 @@ jobs:
         with:
           name: moonlight-vr-device-tests
           path: tests
+      - name: Identify the packages under test
+        run: |
+          mkdir -p evidence
+          echo "$GITHUB_SHA" > evidence/packages.txt
+          sha256sum main/*.apk tests/*.apk >> evidence/packages.txt
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Run on isolated headless Android
         env:
           ANDROID_SERIAL: emulator-5554
@@ -322,35 +329,37 @@ jobs:
           set -euo pipefail
           exec 9>"$RUNNER_TEMP/vr-device.lock"
           flock -w 120 9
-          mkdir -p evidence
-          sha256sum main/*.apk tests/*.apk > evidence/packages.txt
-          echo "$GITHUB_SHA" >> evidence/packages.txt
-          sdkmanager 'emulator' 'system-images;android-30;google_apis;x86_64'
+          sdkmanager 'emulator' 'system-images;android-30;google_apis;x86_64' 2>&1 | tee evidence/sdk.log
           export ANDROID_AVD_HOME="$RUNNER_TEMP/vr-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n vr-mono -k 'system-images;android-30;google_apis;x86_64' -d pixel_2
-          sudo chmod 666 /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -avd vr-mono -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -skin 960x540 > evidence/emulator.log 2>&1 &
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd vr-mono -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back emulated -skin 960x540 > evidence/emulator.log 2>&1 &
+          avd_pid=$!
           package=com.limelight.vplus_debug.vrreview
           collect() {
-            adb logcat -d -t 1200 > evidence/logcat.txt || true
+            adb logcat -d -t 3000 > evidence/logcat.txt || true
             adb exec-out screencap -p > evidence/last.png || true
             adb exec-out run-as "$package" tar cf - files/vr-screens | tar xf - -C evidence || true
             adb emu kill || true
           }
           trap collect EXIT
           for n in $(seq 1 100); do
+            kill -0 "$avd_pid" || { tail -60 evidence/emulator.log; exit 1; }
             if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
           done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb shell getprop ro.product.cpu.abilist | tee -a evidence/packages.txt
           adb shell wm size 960x540
           adb shell wm density 160
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 0
           adb shell input keyevent 82
-          adb install main/*.apk
-          adb install tests/*.apk
+          adb install -t main/*.apk
+          adb install -t tests/*.apk
           adb shell pm grant "$package" android.permission.CAMERA
           adb shell am instrument -w -r -e class com.limelight.vr.VrPageSceneRuntimeTest,com.limelight.vr.VrSingleEyeJourneyTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/instrumentation.txt
           grep -F 'OK (4 tests)' evidence/instrumentation.txt

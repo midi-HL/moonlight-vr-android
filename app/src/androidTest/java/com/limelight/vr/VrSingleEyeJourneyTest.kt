@@ -8,11 +8,13 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.preference.PreferenceManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.limelight.PcView
 import com.limelight.preferences.AddComputerManually
+import com.limelight.preferences.BackgroundSource
 import com.limelight.preferences.StreamSettings
 import org.junit.Assert.*
 import org.junit.Test
@@ -73,8 +75,13 @@ class VrSingleEyeJourneyTest {
 
     @Test fun navigateAndCapture() {
         val original = VrSession.settings
-        val scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val previous = preferences.all[BackgroundSource.KEY_DIALOG_SHOWN] as? Boolean
+        // The initial 2D wallpaper chooser owns focus before the VR journey starts.
+        BackgroundSource.markDialogShown(context)
+        var scenario: ActivityScenario<PcView>? = null
         try {
+            scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             scenario.onActivity {
                 VrSession.updateSettings(it, original.copy(enabled = true, singleEyeTestMode = true))
                 assertTrue(VrSession.enabled)
@@ -139,7 +146,11 @@ class VrSingleEyeJourneyTest {
             assertFalse(VrSession.panelOpen)
         } finally {
             inst.runOnMainSync { VrSession.updateSettings(context, original) }
-            scenario.close()
+            scenario?.close()
+            preferences.edit().apply {
+                if (previous == null) remove(BackgroundSource.KEY_DIALOG_SHOWN)
+                else putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, previous)
+            }.apply()
         }
     }
 }
