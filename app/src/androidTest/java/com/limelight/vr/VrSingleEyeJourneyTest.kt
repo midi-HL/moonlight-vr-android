@@ -212,7 +212,9 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.BUTTON_Y)
             inst.runOnMainSync {
                 val address = VrSession.focusedActivityForTest() as AddComputerManually
-                assertEquals("1", address.vrScenePage().cards.first().status)
+                // The layer switch only changes focus. No character was pressed, so the
+                // field retains the value typed before opening the editor.
+                assertEquals("a", address.vrScenePage().cards.first().status)
             }
             key(VrKeys.BUTTON_B)
             awaitPage(PcView::class.java)
