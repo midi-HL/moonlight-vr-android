@@ -190,6 +190,8 @@ class VrTheaterRenderer(
     private var frameSettings = VrSession.settings
     private var frameTool: VrTool? = null
     private var frameDockVisible = false
+    private var frameDialogVisible = false
+    private var frameConnecting = false
     private var toolPositions: FloatBuffer? = null
     private val toolLift = VrMatrix4.identity()
     private val liftedHead = VrMatrix4.identity()
@@ -318,9 +320,14 @@ class VrTheaterRenderer(
         }
         frameTool = panelSnapshot.tool
         framePanelOpen = panelSnapshot.open
-        val dockVisible = capture.hasDock && !panelSnapshot.open
-        if (dockVisible != frameDockVisible) meshDirty = true
+        val connecting = capture.hasConnectingScene
+        val dialogVisible = capture.hasStreamDialog && !panelSnapshot.open
+        val dockVisible = dialogVisible || (capture.hasDock && !panelSnapshot.open && !connecting)
+        if (dockVisible != frameDockVisible || dialogVisible != frameDialogVisible) meshDirty = true
         frameDockVisible = dockVisible
+        frameDialogVisible = dialogVisible
+        if (connecting != frameConnecting) meshDirty = true
+        frameConnecting = connecting
         framePanelGeneration = panelSnapshot.generation
         if (headTransform != null) readPose(headTransform)
         uploadFrame()
@@ -440,7 +447,7 @@ class VrTheaterRenderer(
         VrMatrix4.multiplyInto(mvpMatrix, projection, viewMatrix)
         if (vertexCount != 0) {
             val videoProgram = video
-            if (hasVideoFrame && videoProgram != null && videoTextureId != 0) {
+            if (!frameConnecting && hasVideoFrame && videoProgram != null && videoTextureId != 0) {
                 drawQuad(videoProgram, mvpMatrix, s.brightness,
                     GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTextureId, videoPositionBuffer,
                     videoTexCoordBuffer, videoVertexCount, stMatrix)
@@ -533,7 +540,8 @@ class VrTheaterRenderer(
     }
 
     internal fun isQuickPanelFrameVisible(): Boolean = (framePanelOpen || frameDockVisible) && hasQuickPanelFrame &&
-        uploadedPanelGeneration == framePanelGeneration
+        uploadedPanelGeneration == framePanelGeneration &&
+        (frameDialogVisible == (quickPanelTextureWidth == 1600 && quickPanelTextureHeight == 900))
 
     private fun uploadQuickPanel(frame: VrPanelCaptureFrame) {
         val bitmap = frame.bitmap
@@ -548,6 +556,7 @@ class VrTheaterRenderer(
             return
         }
         if (changed) {
+            meshDirty = true
             quickPanelTextureWidth = bitmap.width
             quickPanelTextureHeight = bitmap.height
             val aspect = bitmap.width.toFloat() / bitmap.height
@@ -577,13 +586,17 @@ class VrTheaterRenderer(
         return false
     }
 
-    private fun placeTool(mesh: VrScreenGeometry.Mesh, dock: Boolean = frameTool == VrTool.DOCK) {
+    private fun placeTool(
+        mesh: VrScreenGeometry.Mesh,
+        dock: Boolean = frameTool == VrTool.DOCK,
+        dialog: Boolean = false,
+    ) {
         if (!framePanelOpen && !frameDockVisible) {
             toolLayout = null
             toolPositions = null
             return
         }
-        val layout = VrToolGeometry.build(mesh, dock = dock)
+        val layout = VrToolGeometry.build(mesh, dock = dock, dialog = dialog)
         toolLayout = layout
         toolPositions = direct(layout.positions)
     }
@@ -592,7 +605,8 @@ class VrTheaterRenderer(
         val s = frameSettings
         val shape = if (isVideoHost) s.copy(curvature = 0f)
             else s.copy(curvature = .24f + s.curvature * .76f)
-        val ratio = if (isVideoHost) videoAspect.takeIf { it > 0f } ?: VrScreenGeometry.DEFAULT_ASPECT else aspect
+        val ratio = if (isVideoHost && !frameConnecting)
+            videoAspect.takeIf { it > 0f } ?: VrScreenGeometry.DEFAULT_ASPECT else aspect
         val scale = if (framePanelOpen || frameDockVisible) VrToolGeometry.scaleForTools(shape, ratio, lastTracking)
             else s.screenScale
         val mesh = VrScreenGeometry.build(
@@ -610,13 +624,15 @@ class VrTheaterRenderer(
         ) else null
         // The stream dock follows the actual video edges, which may differ from
         // the Android window ratio on ultrawide (21:9) streams.
-        placeTool(fittedVideoMesh ?: mesh, dock = frameTool == VrTool.DOCK || frameDockVisible)
+        placeTool(if (frameConnecting) mesh else fittedVideoMesh ?: mesh,
+            dock = (frameTool == VrTool.DOCK || frameDockVisible) && !frameDialogVisible,
+            dialog = frameDialogVisible)
         lastScale = s.screenScale
         lastDistance = s.screenDistanceMeters
         lastCurvature = s.curvature
         lastVerticalFlip = s.verticalFlip
         meshDirty = false
-        val surface = if (isVideoHost && textureWidth == 480 && textureHeight == 800)
+        val surface = if (isVideoHost && !frameConnecting && textureWidth == 480 && textureHeight == 800)
             VrScreenGeometry.telemetry(checkNotNull(fittedVideoMesh)) else mesh
         vertexCount = surface.vertexCount
         positionBuffer = direct(surface.positions)

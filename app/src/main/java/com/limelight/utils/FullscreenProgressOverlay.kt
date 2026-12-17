@@ -203,6 +203,8 @@ class FullscreenProgressOverlay(
 
     fun isShowing(): Boolean = isShowing
 
+    internal fun vrStatus(): Pair<String, String> = statusText.text.toString() to progressText.text.toString()
+
     private fun loadAppImage() {
         val curApp = app ?: return
         val curComputer = computer ?: return

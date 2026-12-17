@@ -36,6 +36,9 @@ import androidx.lifecycle.lifecycleScope
 import com.limelight.ui.ThemedComponentActivity
 import com.limelight.LimeLog
 import com.limelight.R
+import com.limelight.vr.VrSceneCard
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrWebPageProjection
 import com.limelight.utils.BrowserOnlyLauncher
 import org.json.JSONTokener
 import com.limelight.utils.UiHelper
@@ -77,6 +80,7 @@ class HandbookActivity : ThemedComponentActivity() {
     private var loadJob: Job? = null
     private var prepareWebViewJob: Job? = null
     private var handbookWebView: LockedHandbookWebView? = null
+    private var vrProjection: VrWebPageProjection? = null
     private var pendingContent: PageContent? = null
 
     private data class PageContent(
@@ -236,6 +240,8 @@ class HandbookActivity : ThemedComponentActivity() {
         prepareWebViewJob?.cancel()
         prepareWebViewJob = null
         pendingContent = null
+        vrProjection?.dispose()
+        vrProjection = null
         handbookWebView?.let { webView ->
             handbookWebView = null
             contentContainer.removeView(webView)
@@ -282,6 +288,44 @@ class HandbookActivity : ThemedComponentActivity() {
         navigationIndex = targetIndex
         updateNavigationButtons()
         loadPage(currentPage)
+    }
+
+    internal fun vrScenePage(): VrScenePage {
+        val back: () -> Unit = {
+            when {
+                navigationIndex > 0 -> navigateHistoryBy(-1)
+                handbookWebView?.canGoBack() == true -> handbookWebView?.goBack()
+                else -> finish()
+            }
+        }
+        val title = getString(R.string.handbook_document_center_title)
+        val page = when {
+            errorView.visibility == View.VISIBLE -> VrScenePage("handbook-error", title, listOf(
+                VrSceneCard("retry", getString(R.string.handbook_retry), errorMessage.text.toString()) {
+                    loadPage(currentPage)
+                }), back = back)
+            contentContainer.visibility == View.VISIBLE -> vrProjection?.page(back)
+            else -> null
+        } ?: VrScenePage("handbook", title,
+            listOf(VrSceneCard("handbook-loading", getString(R.string.handbook_loading))), back = back)
+        val history = buildList {
+            if (navigationIndex > 0) add(VrSceneCard("prev", getString(R.string.handbook_previous_page)) {
+                navigateHistoryBy(-1)
+            })
+            if (navigationIndex < navigationHistory.lastIndex) add(VrSceneCard("next", getString(R.string.handbook_next_page)) {
+                navigateHistoryBy(1)
+            })
+            add(VrSceneCard("exit", getString(R.string.handbook_exit)) { finish() })
+        }
+        return page.copy(cards = history + page.cards)
+    }
+
+    private fun openVrLink(url: String) {
+        val webView = handbookWebView ?: return
+        val handled = routeNavigation(webView.url, url, true, ::navigateTo) {
+            BrowserOnlyLauncher.open(this, it)
+        }
+        if (!handled) webView.loadUrl(url)
     }
 
     private fun restoreNavigationHistory(savedInstanceState: Bundle?) {
@@ -333,6 +377,7 @@ class HandbookActivity : ThemedComponentActivity() {
     }
 
     private fun showLoading() {
+        vrProjection?.showText(getString(R.string.handbook_document_center_title), getString(R.string.handbook_loading))
         val moveFocusToLoading = !rootView.isInTouchMode && (
             currentFocus == null ||
                 currentFocus === handbookWebView ||
@@ -352,13 +397,13 @@ class HandbookActivity : ThemedComponentActivity() {
         handbookWebView?.visibility = View.INVISIBLE
         contentContainer.visibility = View.INVISIBLE
         loadingView.visibility = View.GONE
-        errorMessage.setText(
-            when (reason) {
+        val errorText = getString(when (reason) {
                 HandbookFailureReason.NETWORK -> R.string.handbook_error_network
                 HandbookFailureReason.TIMEOUT -> R.string.handbook_error_timeout
                 HandbookFailureReason.UNAVAILABLE -> R.string.handbook_error_unavailable
-            }
-        )
+            })
+        errorMessage.text = errorText
+        vrProjection?.showText(getString(R.string.handbook_document_center_title), errorText)
         errorView.visibility = View.VISIBLE
         if (moveFocusToRetry) retryButton.post { retryButton.requestFocus() }
     }
@@ -393,6 +438,8 @@ class HandbookActivity : ThemedComponentActivity() {
             onOpenExternal = { BrowserOnlyLauncher.open(this, it) }
         ).also { webView ->
             handbookWebView = webView
+            vrProjection = VrWebPageProjection(webView,
+                getString(R.string.handbook_document_center_title), ::openVrLink, webView::evaluateControllerScript)
             webView.id = View.generateViewId()
             webView.nextFocusUpId = exitButton.id
             webView.nextFocusLeftId = webView.id
@@ -403,6 +450,7 @@ class HandbookActivity : ThemedComponentActivity() {
             webView.onDocumentRendered = {
                 loadingView.visibility = View.GONE
                 errorView.visibility = View.GONE
+                vrProjection?.refresh()
             }
             webView.visibility = View.INVISIBLE
             contentContainer.addView(
@@ -799,6 +847,8 @@ internal class LockedHandbookWebView(
     override fun onDetachedFromWindow() {
         stopControllerAxisScroll()
         controllerHatState.reset()
+        pendingControllerEvaluation = null
+        controllerEvaluationInProgress = false
         settings.javaScriptEnabled = false
         super.onDetachedFromWindow()
     }
@@ -843,7 +893,7 @@ internal class LockedHandbookWebView(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun evaluateControllerScript(
+    internal fun evaluateControllerScript(
         script: String,
         onResult: (String) -> Unit = {}
     ) {
@@ -854,6 +904,7 @@ internal class LockedHandbookWebView(
         controllerEvaluationInProgress = true
         settings.javaScriptEnabled = true
         evaluateJavascript(script) { result ->
+            if (!controllerEvaluationInProgress) return@evaluateJavascript
             settings.javaScriptEnabled = false
             controllerEvaluationInProgress = false
             onResult(result)

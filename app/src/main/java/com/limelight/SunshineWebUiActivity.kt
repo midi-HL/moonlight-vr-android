@@ -26,6 +26,8 @@ import com.limelight.utils.VrToast as Toast
 import com.limelight.ui.ThemedActivity
 import com.limelight.utils.AppDialogStyler
 import com.limelight.utils.UiHelper
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrWebPageProjection
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
@@ -52,6 +54,12 @@ internal fun reusableHttpAuthCredentials(
  */
 class SunshineWebUiActivity : ThemedActivity() {
 
+    private var vrProjection: VrWebPageProjection? = null
+
+    internal fun vrScenePage(): VrScenePage? = vrProjection?.page {
+        if (webView.canGoBack()) webView.goBack() else finish()
+    }
+
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
     private var pinnedCertSha256: ByteArray? = null
@@ -75,6 +83,7 @@ class SunshineWebUiActivity : ThemedActivity() {
         pinnedCertSha256 = parsePinnedCertSha256(intent.getByteArrayExtra(EXTRA_SERVER_CERT))
 
         webView = findViewById(R.id.sunshine_webui)
+        vrProjection = VrWebPageProjection(webView, title.toString(), webView::loadUrl)
         progressBar = findViewById(R.id.sunshine_webui_progress)
 
         with(webView.settings) {
@@ -126,11 +135,13 @@ class SunshineWebUiActivity : ThemedActivity() {
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                vrProjection?.showText(title.toString(), getString(R.string.help_loading_msg))
                 progressBar.visibility = View.VISIBLE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 progressBar.visibility = View.GONE
+                vrProjection?.refresh()
             }
         }
 
@@ -145,7 +156,8 @@ class SunshineWebUiActivity : ThemedActivity() {
         }
 
         if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState)
+            if (webView.restoreState(savedInstanceState) == null) webView.loadUrl(url)
+            else vrProjection?.refresh()
         } else {
             webView.loadUrl(url)
         }
@@ -231,6 +243,8 @@ class SunshineWebUiActivity : ThemedActivity() {
     }
 
     override fun onDestroy() {
+        vrProjection?.dispose()
+        vrProjection = null
         if (this::webView.isInitialized) {
             (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.stopLoading()

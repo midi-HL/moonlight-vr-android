@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PorterDuff
-import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -20,8 +19,9 @@ class VrWindowCapture internal constructor(
     private val isVideoHost: Boolean,
     private val pageScene: VrPageScene? = null,
     private val showDock: () -> Boolean = { VrSession.enabled },
+    private val dialogProvider: () -> View? = { VrSession.activeDialogDecors(source).lastOrNull() },
 ) {
-    internal val hasDock get() = showDock() && (isVideoHost || (pageScene != null && source.context !is VrScanActivity))
+    internal val hasDock get() = showDock() && (isVideoHost || (pageScene != null && !pageScene.scanner))
     private val handler = Handler(Looper.getMainLooper())
     private val sceneFrames = Frames()
     private val panelFrames = Frames()
@@ -29,6 +29,11 @@ class VrWindowCapture internal constructor(
     private val dialogLocation = IntArray(2)
     private var stopped = false
     private var paused = false
+    private var streamDialog: View? = null
+    @Volatile internal var hasStreamDialog: Boolean = false
+        private set
+    @Volatile internal var hasConnectingScene = false
+        private set
     private var lastPanelSettings: VrSettings? = null
     private var lastPanelHeight = 0
     private var lastPanelIndex = -1
@@ -105,13 +110,20 @@ class VrWindowCapture internal constructor(
 
     private fun captureScene(width: Int, height: Int) {
         if (pageScene != null) {
-            val top = VrSession.captureFloatingWindows(source).lastOrNull()
-            // Query only the focused model so the underlying window cannot cancel a dialog editor.
-            val image = if (isVideoHost && top == null) sceneFrames.obtain(480, 800) else sceneFrames.obtain(1600, 900)
+            val top = dialogProvider()?.let { decor ->
+                VrSession.captureFloatingWindows(source).lastOrNull()?.takeIf { it.decor === decor }
+                    ?: VrSession.CapturedFloatingWindow(decor, 1f, 0f)
+            }
+            // The foreground stream's modal gets a separate lower tool plane.
+            streamDialog = if (isVideoHost) top?.decor else null
+            hasStreamDialog = streamDialog != null
+            hasConnectingScene = isVideoHost && pageScene.connecting
+            val image = if (isVideoHost && !hasConnectingScene) sceneFrames.obtain(480, 800)
+                else sceneFrames.obtain(1600, 900)
             image.eraseColor(Color.TRANSPARENT)
             try {
                 val target = Canvas(image)
-                if (top == null) pageScene.drawPage(target, source, false)
+                if (isVideoHost || top == null) pageScene.drawPage(target, source, false)
                 else pageScene.drawDialog(target, top.decor, top.dimAmount)
                 sceneFrames.publish(image)
                 reportedDrawFailure = false
@@ -163,6 +175,23 @@ class VrWindowCapture internal constructor(
 
     private fun capturePanel() {
         val state = VrSession.panelSnapshot
+        if (hasConnectingScene && streamDialog == null && !state.open) {
+            lastPanelSettings = null
+            return
+        }
+        val dialog = streamDialog
+        if (isVideoHost && dialog != null && pageScene != null && !state.open) {
+            // Rebuild the foreground dialog below the video. Keep telemetry on the right.
+            lastPanelSettings = null
+            val bitmap = panelFrames.obtain(1600, 900)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            pageScene.drawDialog(Canvas(bitmap), dialog, 0f)
+            panelFrames.publish(bitmap, state.generation)
+            lastPanelHeight = 900
+            lastPanelGeneration = state.generation
+            lastDockFocus = -1
+            return
+        }
         val staticStreamDock = !state.open && hasDock
         val home = if (staticStreamDock && !isVideoHost) pageScene else null
         val dockFocus = home?.actions?.dock?.takeIf { it.focused }?.selectedIndex ?: -1

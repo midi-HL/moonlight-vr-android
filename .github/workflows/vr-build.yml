@@ -338,7 +338,7 @@ jobs:
           timeout 30 adb start-server
           # Each phase is bounded so even a stuck device leaves inspectable artifacts.
           adb_limited() { timeout --kill-after=5s 20s adb "$@"; }
-          "$ANDROID_HOME/emulator/emulator" -avd vr-mono -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back emulated -skin 960x540 > evidence/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd vr-mono -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back virtualscene -skin 960x540 > evidence/emulator.log 2>&1 &
           avd_pid=$!
           package=com.limelight.vplus_debug.vrreview
           collect() {
@@ -367,10 +367,10 @@ jobs:
           timeout 90 adb install -t tests/*.apk
           adb_limited shell pm grant "$package" android.permission.CAMERA
           passed=1
-          for suite in VrPageSceneRuntimeTest VrMonoStreamTest VrSingleEyeJourneyTest; do
+          for suite in VrPageSceneRuntimeTest VrWebPageProjectionTest VrMonoStreamTest VrSingleEyeJourneyTest; do
             echo "Running $suite"
             count=1
-            if [[ "$suite" == VrPageSceneRuntimeTest ]]; then count=3; fi
+            if [[ "$suite" == VrPageSceneRuntimeTest ]]; then count=4; fi
             if ! timeout --kill-after=5s 150s adb shell am instrument -w -r -e class "com.limelight.vr.$suite" \
                 "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$suite.txt" ||
                 ! grep -Eq "OK \($count tests?\)" "evidence/$suite.txt"; then

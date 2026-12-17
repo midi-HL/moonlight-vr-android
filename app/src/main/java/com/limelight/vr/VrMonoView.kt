@@ -17,8 +17,9 @@ internal class VrMonoView(
     val scene: VrPageScene = VrPageScene(activity, VrSceneActions(activity, VrSession.homeDockSnapshot), isVideoHost),
     aspect: () -> Float = VrVideoSurfaceRegistry::videoAspect,
     showDock: () -> Boolean = { VrSession.enabled },
+    dialog: () -> View? = { VrSession.activeDialogDecors(decor).lastOrNull() },
 ) : GLSurfaceView(activity) {
-    val capture = VrWindowCapture(decor, VrPanelView(activity), isVideoHost, scene, showDock)
+    val capture = VrWindowCapture(decor, VrPanelView(activity), isVideoHost, scene, showDock, dialog)
     private val theater = VrTheaterRenderer(capture, isVideoHost, aspect)
 
     init {
@@ -34,8 +35,8 @@ internal class VrMonoView(
             override fun onSurfaceChanged(gl: GL10, width: Int, height: Int) {
                 GLES20.glViewport(0, 0, width, height)
                 val ratio = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1)
-                val y = maxOf(.071f, .088f / ratio)
-                Matrix.frustumM(projection, 0, -ratio * y, ratio * y, -y, y, .1f, 100f)
+                val y = maxOf(if (isVideoHost) .079f else .071f, .088f / ratio)
+                Matrix.frustumM(projection, 0, -ratio * y, ratio * y, -y + .010f, y + .010f, .1f, 100f)
             }
 
             override fun onDrawFrame(gl: GL10) {

@@ -60,9 +60,17 @@ internal class VrPageScene(
         d.draw(c)
     }
 
+    val scanner get() = activity is VrScanActivity
+    val connecting get() = (activity as? Game)?.progressOverlay?.isShowing() == true
+
     fun drawPage(c: Canvas, root: View, modal: Boolean) {
         if (isVideoHost && !modal) {
-            performance()?.let { drawStats(c, it) }
+            if (connecting) {
+                val (title, detail) = (activity as Game).progressOverlay?.vrStatus() ?: return
+                plate(c, RectF(180f, 290f, 1420f, 610f), 46f, base)
+                label(c, title, 800f, 386f, 1150f, 52f, mint, Paint.Align.CENTER)
+                label(c, detail, 800f, 493f, 1150f, 36f, secondary, Paint.Align.CENTER)
+            } else performance()?.let { drawStats(c, it) }
             return
         }
         val save = c.save()
@@ -220,8 +228,8 @@ internal class VrPageScene(
             R.string.perf_rd_fps to "%.1f FPS".format(info.renderedFps),
             R.string.perf_rx_fps to "%.1f FPS".format(info.receivedFps),
             R.string.perf_bandwidth to (info.bandWidth ?: "—"),
-            R.string.perf_network_rtt to "${info.rttInfo ushr 32} ms",
-            R.string.vr_scene_jitter to "${info.rttInfo and 0xffffffffL} ms",
+            R.string.perf_network_rtt to if (info.rttInfo == -1L) "—" else "${info.rttInfo ushr 32} ms",
+            R.string.vr_scene_jitter to if (info.rttInfo == -1L) "—" else "${info.rttInfo and 0xffffffffL} ms",
             R.string.perf_frame_loss to "%.1f %%".format(info.lostFrameRate),
             R.string.perf_decode_time to "%.2f ms".format(info.decodeTimeMs))
         rows.forEachIndexed { i, (name, value) ->

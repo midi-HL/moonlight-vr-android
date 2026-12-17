@@ -214,7 +214,7 @@ class GameMenu(
             }
 
             controllerDirectionRepeatCount++
-            held.targetDialog.dispatchKeyEvent(
+            held.targetDialog.dispatchDriverKey(
                 KeyEvent.changeTimeRepeat(
                     held.downEvent,
                     SystemClock.uptimeMillis(),
@@ -236,7 +236,7 @@ class GameMenu(
             if (!dialog.isShowing) return
             activeAxisRepeatCount++
             val now = SystemClock.uptimeMillis()
-            dialog.dispatchKeyEvent(
+            dialog.dispatchDriverKey(
                 KeyEvent(
                     activeAxisDownTime,
                     now,
@@ -363,6 +363,13 @@ class GameMenu(
         controllerDirectionRepeatCount = 0
     }
 
+    private fun Dialog.dispatchDriverKey(event: KeyEvent): Boolean {
+        val callback = window?.callback
+        return if (VrSession.enabled && callback is com.limelight.vr.VrActivityHooks) {
+            callback.dispatchKeyEvent(event)
+        } else dispatchKeyEvent(event)
+    }
+
     private fun dispatchControllerKeyEventToCurrentOwner(event: KeyEvent): Boolean {
         val dialog = currentInputDialog() ?: return false
         return dispatchControllerKeyEventToOwner(dialog, event)
@@ -380,20 +387,20 @@ class GameMenu(
             ) {
                 return true
             }
-            dialog.dispatchKeyEvent(event)
+            dialog.dispatchDriverKey(event)
             return true
         }
 
         if (dialog === activeDialog) {
             if (!dialog.isShowing) return false
-            dialog.dispatchKeyEvent(event)
+            dialog.dispatchDriverKey(event)
             return activeDialog === dialog && dialog.isShowing
         }
 
         // Direction releases stay with the Dialog that received their DOWN instead of
         // leaking into whichever child surface is currently top-most.
         if (event.action == KeyEvent.ACTION_UP) {
-            dialog.dispatchKeyEvent(event)
+            dialog.dispatchDriverKey(event)
         }
         return activeDialog?.isShowing == true
     }
@@ -479,7 +486,7 @@ class GameMenu(
         activeAxisTargetDialog = dialog
         activeAxisDownTime = SystemClock.uptimeMillis()
         activeAxisRepeatCount = 0
-        dialog.dispatchKeyEvent(
+        dialog.dispatchDriverKey(
             KeyEvent(
                 activeAxisDownTime,
                 activeAxisDownTime,
@@ -509,8 +516,9 @@ class GameMenu(
         val targetDialog = activeAxisTargetDialog
         if (keyCode != null && targetDialog != null) {
             val now = SystemClock.uptimeMillis()
-            targetDialog.dispatchKeyEvent(
-                KeyEvent(activeAxisDownTime, now, KeyEvent.ACTION_UP, keyCode, 0)
+            targetDialog.dispatchDriverKey(
+                KeyEvent(activeAxisDownTime, now, KeyEvent.ACTION_UP, keyCode, 0, 0,
+                    activeAxisSourceId ?: 0, 0, 0, InputDevice.SOURCE_JOYSTICK)
             )
         }
         activeAxisSourceId = null
@@ -555,7 +563,7 @@ class GameMenu(
     private fun releaseHeldControllerDirection(held: HeldControllerDirection) {
         val down = held.downEvent
         val now = SystemClock.uptimeMillis()
-        held.targetDialog.dispatchKeyEvent(
+        held.targetDialog.dispatchDriverKey(
             KeyEvent(
                 down.downTime,
                 now,
@@ -1409,32 +1417,13 @@ class GameMenu(
         dialog.window?.decorView?.setTag(R.id.vr_sheet_model, com.limelight.vr.VrSheet {
             val current = state.value
             val cards = mutableListOf<com.limelight.vr.VrSceneCard>()
-            if (!current.isSubmenu) {
-                val video = current.bitrate
-                cards += com.limelight.vr.VrSceneCard("rate", getString(R.string.game_menu_tab_bitrate),
-                    getString(R.string.vr_scene_change), video.selectedBitrateKbps.toString() + " kbps",
-                    enabled = !video.bitrateUpdating, adjust = { direction ->
-                        val step = maxOf(1f, video.maxProgress / 100f)
-                        callbacks.onBitrateProgress((video.progress + direction * step).coerceIn(0f, video.maxProgress.toFloat()))
-                    }) { callbacks.onBitrateApply() }
-                cards += com.limelight.vr.VrSceneCard("adaptive", getString(R.string.title_adaptive_bitrate),
-                    status = getString(if (video.adaptiveBitrate) R.string.vr_scene_setting_on else R.string.vr_scene_setting_off)) {
-                    callbacks.onBitrateAdaptive(!video.adaptiveBitrate)
-                }
-                cards += com.limelight.vr.VrSceneCard("abr", getString(R.string.title_abr_mode),
-                    status = video.abrMode, activate = callbacks.onOpenAbrModeMenu)
-                cards += com.limelight.vr.VrSceneCard("size", getString(R.string.title_resolution_list),
-                    status = video.resolutionLabel, activate = callbacks.onOpenResolutionSheet)
-                cards += com.limelight.vr.VrSceneCard("fps", getString(R.string.title_fps_list),
-                    status = video.fpsLabel, activate = callbacks.onOpenFrameRateSheet)
-                cards += com.limelight.vr.VrSceneCard("layout", getString(R.string.title_screen_combination_mode),
-                    status = video.screenModeLabel, activate = callbacks.onOpenScreenModeSheet)
-                for (action in current.quickActions) {
-                    cards += com.limelight.vr.VrSceneCard("quick-" + action.id, action.label,
-                        enabled = action.enabled) { callbacks.onQuickAction(action.id) }
-                }
+            cards += vrStreamCards(game, current, callbacks)
+            val items = when {
+                current.pageLayout == GameMenuPageLayout.MICROPHONE -> emptyList()
+                current.isSubmenu -> current.options
+                else -> current.options + current.superOptions + current.deviceQuickOptions
             }
-            (current.options + current.superOptions + current.deviceQuickOptions).forEachIndexed { index, option ->
+            items.forEachIndexed { index, option ->
                 val control = option.inlineControl
                 if (control is InlineControl.Segmented) {
                     control.segments.forEachIndexed { part, segment ->
@@ -1451,7 +1440,8 @@ class GameMenu(
                         option.showChevron -> "›"
                         else -> ""
                     }
-                    cards += com.limelight.vr.VrSceneCard("option-$index", option.label, option.subtitle.orEmpty(), status) {
+                    cards += com.limelight.vr.VrSceneCard("option-$index", option.label, option.subtitle.orEmpty(), status,
+                        checked = toggle?.checked) {
                         if (toggle?.toggleAction != null) handleInlineToggle(toggle)
                         else handleComposeOptionClick(option, dialog)
                     }

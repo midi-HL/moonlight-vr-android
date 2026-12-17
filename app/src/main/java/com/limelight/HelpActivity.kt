@@ -7,6 +7,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrWebPageProjection
 
 import com.limelight.ui.ThemedActivity
 import com.limelight.utils.SpinnerDialog
@@ -15,6 +17,7 @@ class HelpActivity : ThemedActivity() {
 
     private var loadingDialog: SpinnerDialog? = null
     private lateinit var webView: WebView
+    private lateinit var vrProjection: VrWebPageProjection
 
     private var backCallbackRegistered = false
     private var onBackInvokedCallback: OnBackInvokedCallback? = null
@@ -33,6 +36,7 @@ class HelpActivity : ThemedActivity() {
         }
 
         webView = WebView(this)
+        vrProjection = VrWebPageProjection(webView, getString(R.string.help_loading_title), webView::loadUrl)
         setContentView(webView)
 
         // These allow the user to zoom the page
@@ -48,6 +52,7 @@ class HelpActivity : ThemedActivity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                vrProjection.showText(getString(R.string.help_loading_title), getString(R.string.help_loading_msg))
                 if (loadingDialog == null) {
                     loadingDialog = SpinnerDialog.displayDialog(
                         this@HelpActivity,
@@ -62,11 +67,16 @@ class HelpActivity : ThemedActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 loadingDialog?.dismiss()
                 loadingDialog = null
+                vrProjection.refresh()
                 refreshBackDispatchState()
             }
         }
 
         webView.loadUrl(intent.data.toString())
+    }
+
+    internal fun vrScenePage(): VrScenePage = vrProjection.page {
+        if (webView.canGoBack()) webView.goBack() else onBackPressed()
     }
 
     private fun refreshBackDispatchState() {
@@ -89,6 +99,13 @@ class HelpActivity : ThemedActivity() {
                 onBackInvokedDispatcher.unregisterOnBackInvokedCallback(onBackInvokedCallback!!)
             }
         }
+        vrProjection.dispose()
+        loadingDialog?.dismiss()
+        loadingDialog = null
+        webView.webViewClient = WebViewClient()
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        webView.stopLoading()
+        webView.destroy()
         super.onDestroy()
     }
 

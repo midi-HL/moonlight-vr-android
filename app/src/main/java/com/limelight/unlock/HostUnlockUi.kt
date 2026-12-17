@@ -96,7 +96,8 @@ class HostUnlockUi(
             .setPositiveButton(R.string.host_unlock_setup_save, null)
             .setNegativeButton(R.string.dialog_button_cancel, null)
             .create()
-        dialog.window?.setSoftInputMode(
+        if (com.limelight.vr.VrSession.enabled) input.showSoftInputOnFocus = false
+        else dialog.window?.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         )
         dialog.setOnDismissListener {
@@ -125,9 +126,11 @@ class HostUnlockUi(
                 dialog.dismiss()
                 encryptAndSave(hostUuid, hostName, pin, onSaved)
             }
-            input.requestFocus()
-            dialog.window?.let { window ->
-                WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+            if (!com.limelight.vr.VrSession.enabled) {
+                input.requestFocus()
+                dialog.window?.let { window ->
+                    WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+                }
             }
         }
         activeDialog = dialog

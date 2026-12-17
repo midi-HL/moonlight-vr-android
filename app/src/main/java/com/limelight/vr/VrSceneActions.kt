@@ -38,6 +38,9 @@ internal class VrSceneActions(
         editor = null
         if (modal) (root.getTag(R.id.vr_sheet_model) as? VrSheet)?.let { return it.content() }
         if (!modal) when (activity) {
+            is HelpActivity -> return activity.vrScenePage()
+            is SunshineWebUiActivity -> activity.vrScenePage()?.let { return it }
+            is com.limelight.handbook.HandbookActivity -> return activity.vrScenePage()
             is PcView -> return activity.vrScenePage()
             is AppView -> return activity.vrScenePage()
             is AppSelectionActivity -> return activity.vrScenePage()
@@ -52,6 +55,7 @@ internal class VrSceneActions(
     private fun controls(root: View, modal: Boolean): VrScenePage {
         val cards = mutableListOf<VrSceneCard>()
         val lines = mutableListOf<String>()
+        var checkedRow: Int? = null
         fun visit(v: View) {
             if (v.visibility != View.VISIBLE || v is SurfaceView || v is VrTheaterView) return
             val name = if (v is EditText) v.hint else (v as? TextView)?.text
@@ -59,6 +63,30 @@ internal class VrSceneActions(
             val key = "control-" + System.identityHashCode(v)
             if (v is androidx.compose.ui.platform.AbstractComposeView) {
                 cards.addAll(VrComposeActions.read(v))
+                return
+            }
+            // An AlertDialog list recycles its children. Read all adapter choices, including
+            // those outside the Android viewport, and let ListView own the choice state.
+            if (v is ListView && v.onItemClickListener != null) {
+                val adapter = v.adapter ?: return
+                for (position in 0 until adapter.count) {
+                    val item = adapter.getItem(position)
+                    val id = adapter.getItemId(position)
+                    fun row() = v.getChildAt(position - v.firstVisiblePosition)
+                        ?: adapter.getView(position, null, v)
+                    val title = (item as? CharSequence)?.toString() ?: row().let { child ->
+                        child.findViewById<TextView>(android.R.id.text1)?.text?.toString()
+                            ?: (child as? TextView)?.text?.toString()
+                            ?: child.contentDescription?.toString()
+                    } ?: continue
+                    val checked = v.isItemChecked(position)
+                    if (checked && checkedRow == null) checkedRow = cards.size
+                    cards += VrSceneCard("$key-$position", title, status = if (checked) "✓" else "",
+                        enabled = v.isEnabled && adapter.isEnabled(position)) {
+                        if (v.adapter === adapter && position < adapter.count && adapter.isEnabled(position) &&
+                            adapter.getItemId(position) == id) v.performItemClick(row(), position, id)
+                    }
+                }
                 return
             }
             if (v is ViewGroup) {
@@ -94,7 +122,7 @@ internal class VrSceneActions(
         val body = lines.drop(if (modal) 1 else 0)
         val info = body.flatMap { it.chunked(46) }.mapIndexed { i, msg -> VrSceneCard("text$i", msg) }
         return VrScenePage("window-" + System.identityHashCode(root), title, info + cards,
-            initial = if (cards.isEmpty() || info.size < 4) 0 else info.size)
+            initial = checkedRow?.let { it + info.size } ?: if (cards.isEmpty() || info.size < 4) 0 else info.size)
     }
 
     @Suppress("DEPRECATION")

@@ -23,6 +23,7 @@ class VrMonoStreamTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         var mono: VrMonoView? = null
+        var dialog: android.view.View? = null
         val info = PerformanceInfo().apply {
             initialWidth = 1600
             initialHeight = 900
@@ -40,7 +41,7 @@ class VrMonoStreamTest {
                     android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 val page = VrPageScene(host, isVideoHost = true, performance = { info })
                 mono = VrMonoView(host, host.window.decorView, true, page,
-                    aspect = { width.get() / 900f }, showDock = { true }).also { host.setContentView(it) }
+                    aspect = { width.get() / 900f }, showDock = { true }, dialog = { dialog }).also { host.setContentView(it) }
             }
             val limit = SystemClock.elapsedRealtime() + 15000
             while (VrVideoSurfaceRegistry.currentTexture() == null && SystemClock.elapsedRealtime() < limit) {
@@ -89,6 +90,39 @@ class VrMonoStreamTest {
                     if (previousWidth != 0) assertEquals("Same width", previousWidth.toDouble(), span.toDouble(), 15.0)
                     previousWidth = span
                 } finally { frame.recycle() }
+                scenario.onActivity { host ->
+                    dialog = android.widget.FrameLayout(host).apply {
+                        setTag(com.limelight.R.id.vr_sheet_model, VrSheet {
+                            VrScenePage("test-menu", "Streaming", listOf(
+                                VrSceneCard("rate", "Bitrate", status = "20 Mbps"),
+                                VrSceneCard("resolution", "Resolution", status = "$w × 900"),
+                                VrSceneCard("frames", "Frame rate", status = "60 FPS")
+                            ))
+                        })
+                    }
+                    mono?.capture?.markDirty()
+                }
+                SystemClock.sleep(1100)
+                val menu = checkNotNull(inst.uiAutomation.takeScreenshot())
+                try {
+                    val dir = File(inst.targetContext.filesDir, "vr-screens")
+                    File(dir, "stream-menu-${w/100}x9.png").outputStream().use {
+                        assertTrue(menu.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    val bottom = (0 until menu.height).last { y ->
+                        val color = menu.getPixel(menu.width * 2 / 5, y)
+                        Color.blue(color) > 135 && Color.red(color) < 85 && Color.green(color) in 65..135
+                    }
+                    val focus = (0 until menu.height).firstOrNull { y ->
+                        (menu.width / 3 until menu.width * 2 / 3).count { x ->
+                            val color = menu.getPixel(x, y)
+                            Color.green(color) > 190 && Color.blue(color) > 160 && Color.red(color) < 150
+                        } > 25
+                    }
+                    assertTrue("Dialog focus must be below the stream, bottom=$bottom focus=$focus",
+                        focus != null && focus > bottom + 3)
+                } finally { menu.recycle() }
+                scenario.onActivity { dialog = null; mono?.capture?.markDirty() }
             }
         } finally {
             scenario.onActivity {

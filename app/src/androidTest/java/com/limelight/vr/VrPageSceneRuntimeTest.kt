@@ -76,6 +76,29 @@ class VrPageSceneRuntimeTest {
         }
     }
 
+    @Test
+    fun controllerSelectsOffscreenListItemAndRetainsTheCheckedRow() {
+        onActivity { activity ->
+            val list = android.widget.ListView(activity)
+            val names = Array(18) { "Choice $it" }
+            list.adapter = android.widget.ArrayAdapter(activity, android.R.layout.simple_list_item_single_choice, names)
+            list.choiceMode = android.widget.ListView.CHOICE_MODE_SINGLE
+            list.setItemChecked(10, true)
+            var clicked = -1
+            list.setOnItemClickListener { _, _, index, _ -> clicked = index }
+            val actions = VrSceneActions(activity)
+            val page = actions.content(list, modal = true)
+            assertEquals(18, page.cards.size)
+            assertEquals(10, page.initial)
+            fun down(key: Int) = actions.onKeyEvent(list, true, android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+            assertTrue(down(VrKeys.BUTTON_R1))
+            assertTrue(down(VrKeys.BUTTON_A))
+            assertEquals(15, clicked)
+            assertEquals(15, list.checkedItemPosition)
+            assertEquals("✓", actions.content(list, modal = true).cards[15].status)
+        }
+    }
+
     private fun onActivity(block: (ComponentActivity) -> Unit) {
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         try { scenario.onActivity { block(it) } } finally { scenario.close() }

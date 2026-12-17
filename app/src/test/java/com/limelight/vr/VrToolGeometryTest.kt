@@ -109,6 +109,19 @@ class VrToolGeometryTest {
     }
 
     @Test
+    fun modalToolsKeepAWideDialogShapeBelowTheStream() {
+        for (ratio in listOf(16f / 9, 21f / 9)) {
+            val video = VrScreenGeometry.buildStreamVideo(1f, 2.2f, ratio)
+            val dialog = VrToolGeometry.build(video, dock = false, dialog = true)
+            val p = dialog.positions
+            val width = p[6] - p[0]
+            val height = hypot(p[4] - p[1], p[5] - p[2])
+            assertEquals(VrScreenGeometry.DEFAULT_ASPECT, width / height, .0001f)
+            assertEquals(3.0, pitches(p).min() - pitches(video.positions).max(), .001)
+        }
+    }
+
+    @Test
     fun sharedLiftPreservesGapAndKeepsLargeCurvedScreenControlsReachable() {
         val screen = VrScreenGeometry.build(VrSettings.MAX_SCALE, VrSettings.MIN_DISTANCE, 0f, 1f, 4f / 3)
         for (dock in listOf(false, true)) {

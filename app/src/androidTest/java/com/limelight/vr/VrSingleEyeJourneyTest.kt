@@ -77,12 +77,29 @@ class VrSingleEyeJourneyTest {
         SystemClock.sleep(150)
     }
 
+    private fun hasCameraDetail(image: Bitmap): Boolean {
+        // Sample only the inner finder. Text, sky and the mint scan brackets must
+        // never allow a black preview to pass.
+        val shades = mutableSetOf<Int>()
+        for (y in image.height * 36 / 100 until image.height * 64 / 100 step 3) {
+            for (x in image.width * 44 / 100 until image.width * 56 / 100 step 3) {
+                val pixel = image.getPixel(x, y)
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                if (maxOf(r, g, b) - minOf(r, g, b) <= 3) shades += r
+            }
+        }
+        return shades.size >= 16 && shades.max() - shades.min() >= 32
+    }
+
     private fun photo(name: String) {
         SystemClock.sleep(1000)
         val image = checkNotNull(inst.uiAutomation.takeScreenshot())
         try {
             val dir = File(context.filesDir, "vr-screens").apply { mkdirs() }
             File(dir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            if (name == "08-camera") assertTrue("No camera detail in GL output", hasCameraDetail(image))
             assertTrue("Expected landscape", image.width > image.height)
             val colors = mutableSetOf<Int>()
             for (x in 0 until image.width step 20) for (y in 0 until image.height step 20) colors += image.getPixel(x,y)
@@ -166,7 +183,14 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.DPAD_DOWN)
             key(VrKeys.BUTTON_A)
             awaitPage(VrScanActivity::class.java)
-            waitUntil("camera texture") { (VrSession.focusedActivityForTest() as? VrScanActivity)?.previewDrawn == true }
+            val sample = Bitmap.createBitmap(720, 480, Bitmap.Config.ARGB_8888)
+            try {
+                waitUntil("camera frame with visible detail") {
+                    val scanner = VrSession.focusedActivityForTest() as? VrScanActivity ?: return@waitUntil false
+                    scanner.drawPreview(android.graphics.Canvas(sample), android.graphics.RectF(0f, 0f, 720f, 480f)) &&
+                        hasCameraDetail(sample)
+                }
+            } finally { sample.recycle() }
             photo("08-camera")
             key(VrKeys.BUTTON_B)
             awaitPage(PcView::class.java)
