@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
+import com.limelight.preferences.PreferenceConfiguration
 import android.view.View
 import android.view.ViewGroup
 import androidx.preference.PreferenceManager
@@ -60,6 +62,21 @@ class VrSingleEyeJourneyTest {
         SystemClock.sleep(150)
     }
 
+    private fun stickDown() {
+        inst.runOnMainSync {
+            val callback = checkNotNull(VrSession.focusedActivityForTest()?.window?.callback)
+            val now = SystemClock.uptimeMillis()
+            for (y in floatArrayOf(.82f, 0f)) {
+                val axis = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 1,
+                    arrayOf(MotionEvent.PointerProperties().apply { id = 0 }),
+                    arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_Y, y) }),
+                    0, 0, 1f, 1f, 70, 0, InputDevice.SOURCE_JOYSTICK, 0)
+                try { assertTrue(callback.dispatchGenericMotionEvent(axis)) } finally { axis.recycle() }
+            }
+        }
+        SystemClock.sleep(150)
+    }
+
     private fun photo(name: String) {
         SystemClock.sleep(1000)
         val image = checkNotNull(inst.uiAutomation.takeScreenshot())
@@ -76,7 +93,9 @@ class VrSingleEyeJourneyTest {
     @Test fun navigateAndCapture() {
         val original = VrSession.settings
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val adaptive = PreferenceConfiguration.ADAPTIVE_BITRATE_PREF_STRING
         val previous = preferences.all[BackgroundSource.KEY_DIALOG_SHOWN] as? Boolean
+        val oldAdaptive = preferences.all[adaptive] as? Boolean
         // The initial 2D wallpaper chooser owns focus before the VR journey starts.
         BackgroundSource.markDialogShown(context)
         var scenario: ActivityScenario<PcView>? = null
@@ -95,11 +114,32 @@ class VrSingleEyeJourneyTest {
             photo("02-dock")
             key(VrKeys.BUTTON_A)
             awaitPage(StreamSettings::class.java)
-            waitUntil("settings categories") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().cards.isNotEmpty() }
+            waitUntil("settings categories") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().cards.any { it.key == "category_basic_settings" } }
             photo("03-settings")
             key(VrKeys.BUTTON_A)
             waitUntil("settings details") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().id.startsWith("settings/") }
             photo("04-details")
+            var row = -1
+            var initial = false
+            inst.runOnMainSync {
+                val page = (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage()
+                row = page.keys.indexOf(adaptive)
+                assertTrue(row > 0)
+                initial = checkNotNull(page.cards[row].checked)
+            }
+            stickDown()
+            repeat(row - 1) { key(VrKeys.DPAD_DOWN) }
+            key(VrKeys.BUTTON_A)
+            waitUntil("adaptive bitrate saved") { preferences.getBoolean(adaptive, initial) != initial }
+            key(VrKeys.BUTTON_B)
+            key(VrKeys.BUTTON_A)
+            waitUntil("adaptive bitrate reopened") {
+                (VrSession.focusedActivityForTest() as? StreamSettings)?.vrScenePage()?.cards
+                    ?.firstOrNull { it.key == adaptive }?.checked == !initial
+            }
+            photo("04b-setting-updated")
+            key(VrKeys.BUTTON_A)
+            waitUntil("adaptive bitrate restored") { preferences.getBoolean(adaptive, !initial) == initial }
             key(VrKeys.BUTTON_B)
             waitUntil("category return") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().id == "settings" }
             key(VrKeys.BUTTON_B)
@@ -142,12 +182,15 @@ class VrSingleEyeJourneyTest {
             shortcut(VrKeys.SHIFT_LEFT, KeyEvent.ACTION_UP)
             shortcut(VrKeys.MENU, KeyEvent.ACTION_UP)
             photo("09-quick")
+            val openGeneration = VrSession.panelSnapshot.generation
             key(VrKeys.BUTTON_B)
             assertFalse(VrSession.panelOpen)
+            assertTrue(VrSession.panelSnapshot.generation > openGeneration)
         } finally {
             inst.runOnMainSync { VrSession.updateSettings(context, original) }
             scenario?.close()
             preferences.edit().apply {
+                if (oldAdaptive == null) remove(adaptive) else putBoolean(adaptive, oldAdaptive)
                 if (previous == null) remove(BackgroundSource.KEY_DIALOG_SHOWN)
                 else putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, previous)
             }.apply()

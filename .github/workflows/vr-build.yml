@@ -329,40 +329,60 @@ jobs:
           set -euo pipefail
           exec 9>"$RUNNER_TEMP/vr-device.lock"
           flock -w 120 9
-          sdkmanager 'emulator' 'system-images;android-30;google_apis;x86_64' 2>&1 | tee evidence/sdk.log
+          timeout 300 sdkmanager 'emulator' 'system-images;android-30;google_apis;x86_64' 2>&1 | tee evidence/sdk.log
           export ANDROID_AVD_HOME="$RUNNER_TEMP/vr-avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n vr-mono -k 'system-images;android-30;google_apis;x86_64' -d pixel_2
+          echo no | timeout 60 avdmanager create avd -n vr-mono -k 'system-images;android-30;google_apis;x86_64' -d pixel_2
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          adb start-server
+          timeout 30 adb start-server
+          # Each phase is bounded so even a stuck device leaves inspectable artifacts.
+          adb_limited() { timeout --kill-after=5s 20s adb "$@"; }
           "$ANDROID_HOME/emulator/emulator" -avd vr-mono -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back emulated -skin 960x540 > evidence/emulator.log 2>&1 &
           avd_pid=$!
           package=com.limelight.vplus_debug.vrreview
           collect() {
-            adb logcat -d -t 3000 > evidence/logcat.txt || true
-            adb exec-out screencap -p > evidence/last.png || true
-            adb exec-out run-as "$package" tar cf - files/vr-screens | tar xf - -C evidence || true
-            adb emu kill || true
+            adb_limited logcat -d -t 4500 > evidence/logcat.txt || true
+            adb_limited exec-out screencap -p > evidence/last.png || true
+            adb_limited exec-out run-as "$package" tar cf - files/vr-screens | tar xf - -C evidence || true
+            adb_limited emu kill || true
           }
           trap collect EXIT
-          for n in $(seq 1 100); do
+          echo "Starting virtual device"
+          deadline=$((SECONDS + 225))
+          while (( SECONDS < deadline )); do
             kill -0 "$avd_pid" || { tail -60 evidence/emulator.log; exit 1; }
-            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            if [[ "$(adb_limited shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          adb shell getprop ro.product.cpu.abilist | tee -a evidence/packages.txt
-          adb shell wm size 960x540
-          adb shell wm density 160
-          adb shell settings put system accelerometer_rotation 0
-          adb shell settings put system user_rotation 0
-          adb shell input keyevent 82
-          adb install -t main/*.apk
-          adb install -t tests/*.apk
-          adb shell pm grant "$package" android.permission.CAMERA
-          adb shell am instrument -w -r -e class com.limelight.vr.VrPageSceneRuntimeTest,com.limelight.vr.VrSingleEyeJourneyTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/instrumentation.txt
-          grep -F 'OK (4 tests)' evidence/instrumentation.txt
+          test "$(adb_limited shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb_limited shell getprop ro.product.cpu.abilist | tee -a evidence/packages.txt
+          adb_limited shell wm size 960x540
+          adb_limited shell wm density 160
+          adb_limited shell settings put system accelerometer_rotation 0
+          adb_limited shell settings put system user_rotation 0
+          adb_limited shell input keyevent 82
+          echo "Installing test pair"
+          timeout 90 adb install -t main/*.apk
+          timeout 90 adb install -t tests/*.apk
+          adb_limited shell pm grant "$package" android.permission.CAMERA
+          passed=1
+          for suite in VrPageSceneRuntimeTest VrMonoStreamTest VrSingleEyeJourneyTest; do
+            echo "Running $suite"
+            count=1
+            if [[ "$suite" == VrPageSceneRuntimeTest ]]; then count=3; fi
+            if ! timeout --kill-after=5s 150s adb shell am instrument -w -r -e class "com.limelight.vr.$suite" \
+                "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$suite.txt" ||
+                ! grep -Eq "OK \($count tests?\)" "evidence/$suite.txt"; then
+              passed=0
+              adb_limited exec-out screencap -p > "evidence/$suite.png" || true
+              adb_limited shell dumpsys activity top > "evidence/$suite-activity.txt" || true
+              adb_limited shell am force-stop "$package" || true
+            fi
+            cat "evidence/$suite.txt" >> evidence/instrumentation.txt
+            adb_limited logcat -d -t 1800 > "evidence/$suite-logcat.txt" || true
+          done
+          test "$passed" = 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

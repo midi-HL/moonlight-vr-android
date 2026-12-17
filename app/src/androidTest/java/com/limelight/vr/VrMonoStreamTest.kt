@@ -1,0 +1,97 @@
+package com.limelight.vr
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.SystemClock
+import android.view.Surface
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.limelight.binding.video.PerformanceInfo
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** A generated edge chart goes through SurfaceTexture, OES and the actual mono renderer. */
+@RunWith(AndroidJUnit4::class)
+class VrMonoStreamTest {
+    @Test fun fullWidthAtBothSourceRatios() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
+        var mono: VrMonoView? = null
+        val info = PerformanceInfo().apply {
+            initialWidth = 1600
+            initialHeight = 900
+            renderedFps = 60f
+            receivedFps = 60f
+            bandWidth = "20 Mbps"
+            rttInfo = (8L shl 32) or 2L
+            decodeTimeMs = 4.5f
+        }
+        val width = java.util.concurrent.atomic.AtomicInteger(1600)
+        try {
+            scenario.onActivity { host ->
+                val page = VrPageScene(host, isVideoHost = true, performance = { info })
+                mono = VrMonoView(host, host.window.decorView, true, page,
+                    aspect = { width.get() / 900f }, showDock = { true }).also { host.setContentView(it) }
+            }
+            val limit = SystemClock.elapsedRealtime() + 15000
+            while (VrVideoSurfaceRegistry.currentTexture() == null && SystemClock.elapsedRealtime() < limit) {
+                SystemClock.sleep(80)
+            }
+            val texture = checkNotNull(VrVideoSurfaceRegistry.currentTexture())
+            var previousWidth = 0
+            for (w in listOf(1600, 2100)) {
+                width.set(w)
+                scenario.onActivity { info.initialWidth = w }
+                texture.setDefaultBufferSize(w, 900)
+                val surface = Surface(texture)
+                try {
+                    val c = surface.lockCanvas(null)
+                    try {
+                        c.drawColor(Color.rgb(36, 98, 176))
+                        val brush = Paint().apply { color = Color.rgb(255, 68, 16) }
+                        c.drawRect(0f, 0f, 60f, 900f, brush)
+                        c.drawRect(w-60f, 0f, w.toFloat(), 900f, brush)
+                        brush.color = Color.WHITE
+                        brush.textSize = 64f
+                        brush.textAlign = Paint.Align.CENTER
+                        c.drawText("TEST   ${w/100}:9", w/2f, 434f, brush)
+                    } finally { surface.unlockCanvasAndPost(c) }
+                } finally { surface.release() }
+                SystemClock.sleep(1600)
+                val frame = checkNotNull(inst.uiAutomation.takeScreenshot())
+                try {
+                    val dir = File(inst.targetContext.filesDir, "vr-screens").apply { mkdirs() }
+                    File(dir, "stream-test-${w/100}x9.png").outputStream().use {
+                        assertTrue(frame.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    val cy = frame.height / 2
+                    val edges = (0 until frame.width).filter { x ->
+                        val p = frame.getPixel(x, cy)
+                        Color.red(p) > 190 && Color.green(p) < 115 && Color.blue(p) < 65
+                    }
+                    assertTrue("Missing left/right edge markers", edges.isNotEmpty() &&
+                        edges.first() < frame.width / 3 && edges.last() > 2 * frame.width / 3)
+                    val span = edges.last() - edges.first() + 1
+                    val height = (0 until frame.height).count { y ->
+                        val p = frame.getPixel(frame.width * 2 / 5, y)
+                        Color.blue(p) > 135 && Color.red(p) < 85 && Color.green(p) in 65..135
+                    }
+                    assertEquals("Source aspect", w / 900f, span.toFloat() / height, .17f)
+                    if (previousWidth != 0) assertEquals("Same width", previousWidth.toDouble(), span.toDouble(), 15.0)
+                    previousWidth = span
+                } finally { frame.recycle() }
+            }
+        } finally {
+            scenario.onActivity {
+                mono?.let { view -> view.release(); (view.parent as? ViewGroup)?.removeView(view) }
+            }
+            scenario.close()
+        }
+    }
+}

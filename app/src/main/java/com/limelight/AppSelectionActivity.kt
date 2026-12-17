@@ -1,5 +1,8 @@
 package com.limelight
 
+import android.graphics.drawable.BitmapDrawable
+import com.limelight.vr.VrSceneCard
+import com.limelight.vr.VrScenePage
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -156,41 +159,51 @@ class AppSelectionActivity : ThemedActivity() {
         recyclerView.layoutManager = GridLayoutManager(this, 2)
         recyclerView.adapter = bridge
 
-        bridge.setOnItemClickListener { _, item ->
-            val obj = item as AppView.AppObject
-            val comp = computer!!
-            val binder = managerBinder!!
+        bridge.setOnItemClickListener { _, item -> selectApplication(item as AppView.AppObject) }
+    }
 
-            if (comp.state == ComputerDetails.State.ONLINE &&
-                comp.pairState == PairingManager.PairState.PAIRED &&
-                comp.activeAddress != null
-            ) {
-                if (comp.runningGameId != 0 && comp.runningGameId != obj.app.appId) {
-                    UiHelper.displayQuitConfirmationDialog(this, {
-                        startAppAfterPairStateCheck(obj.app, comp, binder)
-                    }, null)
-                } else {
+    internal fun vrScenePage(): VrScenePage {
+        val cards = if (!::appGridAdapter.isInitialized) emptyList() else appGridAdapter.itemList.map { item ->
+            VrSceneCard(item.app.appId.toString(), item.app.appName,
+                icon = appGridAdapter.getLoader()?.peekArt(item.app)?.let { BitmapDrawable(resources, it) },
+                enabled = managerBinder != null && pendingAppLaunch == null) { selectApplication(item) }
+        }
+        return VrScenePage("shortcut-apps", getString(R.string.vr_scene_apps_title), cards,
+            pcName.orEmpty(), grid = true)
+    }
+
+    private fun selectApplication(obj: AppView.AppObject) {
+        val comp = computer ?: return
+        val binder = managerBinder ?: return
+        if (comp.state == ComputerDetails.State.ONLINE &&
+            comp.pairState == PairingManager.PairState.PAIRED &&
+            comp.activeAddress != null
+        ) {
+            if (comp.runningGameId != 0 && comp.runningGameId != obj.app.appId) {
+                UiHelper.displayQuitConfirmationDialog(this, {
                     startAppAfterPairStateCheck(obj.app, comp, binder)
-                }
+                }, null)
             } else {
-                pendingAppLaunch = obj
-                connectingDialog = SpinnerDialog.displayDialog(
-                    this,
-                    getString(R.string.conn_establishing_title),
-                    getString(R.string.applist_connect_msg), true
-                )
+                startAppAfterPairStateCheck(obj.app, comp, binder)
+            }
+        } else {
+            pendingAppLaunch = obj
+            connectingDialog = SpinnerDialog.displayDialog(
+                this,
+                getString(R.string.conn_establishing_title),
+                getString(R.string.applist_connect_msg), true
+            )
 
-                uiScope.launch {
-                    withContext(Dispatchers.IO) {
-                        binder.invalidateStateForComputer(pcUuid!!)
+            uiScope.launch {
+                withContext(Dispatchers.IO) {
+                    binder.invalidateStateForComputer(pcUuid!!)
 
-                        if (comp.state == ComputerDetails.State.OFFLINE) {
-                            try {
-                                WakeOnLanSender.sendWolPacket(comp)
-                                binder.invalidateStateForComputer(pcUuid!!)
-                            } catch (e: IOException) {
-                                LimeLog.warning("Failed to send WoL packet:$e")
-                            }
+                    if (comp.state == ComputerDetails.State.OFFLINE) {
+                        try {
+                            WakeOnLanSender.sendWolPacket(comp)
+                            binder.invalidateStateForComputer(pcUuid!!)
+                        } catch (e: IOException) {
+                            LimeLog.warning("Failed to send WoL packet:$e")
                         }
                     }
                 }

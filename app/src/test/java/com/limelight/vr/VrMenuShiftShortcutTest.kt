@@ -51,4 +51,33 @@ class VrMenuShiftShortcutTest {
         assertFalse(shortcut.isArmed())
         assertFalse(shortcut.onHoldElapsed())
     }
+
+    @Test fun disconnectDoesNotLeaveAnArmedChordOrModifyAnotherKeyboard() {
+        val shortcut = VrMenuShiftShortcut()
+        shortcut.onKey(VrKeys.SHIFT_RIGHT, VrKeys.ACTION_DOWN, 7, false, false)
+        assertEquals(VrMenuShiftShortcut.Command.ARM,
+            shortcut.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 7, false, false))
+        assertFalse(shortcut.disconnect(6))
+        assertTrue(shortcut.isArmed())
+        assertTrue(shortcut.disconnect(7))
+        assertFalse(shortcut.onHoldElapsed())
+        assertFalse(shortcut.ownsMenu(7))
+        assertFalse(shortcut.isShiftHeld(7))
+        assertEquals(VrMenuShiftShortcut.Command.CONSUMED,
+            shortcut.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 7, false, false))
+    }
+
+    @Test fun releasingOneOfTwoShiftsAndAutoRepeatDoNotRestartTheTimer() {
+        val shortcut = VrMenuShiftShortcut()
+        shortcut.onKey(VrKeys.SHIFT_RIGHT, VrKeys.ACTION_DOWN, 2, false, false)
+        shortcut.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_DOWN, 2, false, false)
+        shortcut.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 2, false, false)
+        shortcut.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_UP, 2, false, false)
+        assertTrue(shortcut.onHoldElapsed())
+        assertEquals(VrMenuShiftShortcut.Command.CONSUMED,
+            shortcut.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 2, true, true))
+        assertFalse(shortcut.onHoldElapsed())
+        assertEquals(VrMenuShiftShortcut.Command.CANCEL,
+            shortcut.onKey(VrKeys.SHIFT_RIGHT, VrKeys.ACTION_UP, 2, false, false))
+    }
 }

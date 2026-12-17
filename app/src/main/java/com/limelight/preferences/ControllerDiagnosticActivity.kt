@@ -352,6 +352,10 @@ class ControllerDiagnosticActivity : ThemedComponentActivity(), UsbDriverListene
         simulatorUiState = ShortcutSimulatorUiState()
     }
 
+    internal fun capturesVrController(device: InputDevice?, source: Int): Boolean =
+        (controllerInfoVisible || (shortcutTestActive && !isShortcutNavigationMode())) &&
+            isControllerEvent(device, source)
+
     // Intercept before focused Compose content so controller input cannot escape the active test.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

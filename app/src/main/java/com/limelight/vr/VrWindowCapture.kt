@@ -19,8 +19,9 @@ class VrWindowCapture internal constructor(
     private val panel: VrPanelView,
     private val isVideoHost: Boolean,
     private val pageScene: VrPageScene? = null,
+    private val showDock: () -> Boolean = { VrSession.enabled },
 ) {
-    internal val hasDock = isVideoHost || (pageScene != null && source.context !is VrScanActivity)
+    internal val hasDock get() = showDock() && (isVideoHost || (pageScene != null && source.context !is VrScanActivity))
     private val handler = Handler(Looper.getMainLooper())
     private val sceneFrames = Frames()
     private val panelFrames = Frames()
@@ -162,7 +163,7 @@ class VrWindowCapture internal constructor(
 
     private fun capturePanel() {
         val state = VrSession.panelSnapshot
-        val staticStreamDock = !state.open && hasDock && VrSession.enabled
+        val staticStreamDock = !state.open && hasDock
         val home = if (staticStreamDock && !isVideoHost) pageScene else null
         val dockFocus = home?.actions?.dock?.takeIf { it.focused }?.selectedIndex ?: -1
         if (!state.open && !staticStreamDock) {

@@ -16,6 +16,8 @@ internal data class VrSceneCard(
     val input: VrTextInput? = null,
     val options: (() -> Unit)? = null,
     val adjust: ((Int) -> Unit)? = null,
+    val checked: Boolean? = null,
+    val fraction: Float? = null,
     val activate: (() -> Unit)? = null,
 )
 

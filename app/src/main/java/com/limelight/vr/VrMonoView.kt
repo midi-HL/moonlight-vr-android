@@ -10,10 +10,16 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /** A full-window camera for the same GL scene, without constructing the arm64 Cardboard SDK. */
-internal class VrMonoView(activity: Activity, decor: View) : GLSurfaceView(activity) {
-    val scene = VrPageScene(activity, VrSceneActions(activity, VrSession.homeDockSnapshot))
-    val capture = VrWindowCapture(decor, VrPanelView(activity), activity is Game, scene)
-    private val theater = VrTheaterRenderer(capture, activity is Game)
+internal class VrMonoView(
+    activity: Activity,
+    decor: View,
+    isVideoHost: Boolean = activity is Game,
+    val scene: VrPageScene = VrPageScene(activity, VrSceneActions(activity, VrSession.homeDockSnapshot), isVideoHost),
+    aspect: () -> Float = VrVideoSurfaceRegistry::videoAspect,
+    showDock: () -> Boolean = { VrSession.enabled },
+) : GLSurfaceView(activity) {
+    val capture = VrWindowCapture(decor, VrPanelView(activity), isVideoHost, scene, showDock)
+    private val theater = VrTheaterRenderer(capture, isVideoHost, aspect)
 
     init {
         setEGLContextClientVersion(2)

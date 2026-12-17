@@ -210,7 +210,10 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
     private var reuseLastSettings by mutableStateOf(false)
     private lateinit var appViewTargetReminder: TextView
 
+    private var vrOptionsOpen = false
+
     internal fun vrScenePage(): VrScenePage {
+        if (vrOptionsOpen) return vrOptionsPage()
         val adapter = appGridAdapter
         val cards = adapter?.itemList?.mapIndexed { index, item ->
             val art = adapter.getLoader()?.peekArt(item.app)
@@ -223,8 +226,54 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
                 else startStreamWithLastSettingsIfEnabled(item)
             }
         }.orEmpty()
-        return VrScenePage("apps", getString(R.string.vr_scene_apps_title), cards,
-            computer?.name.orEmpty(), grid = true)
+        val options = VrSceneCard("launch-options", getString(R.string.appview_quick_settings_title),
+            icon = ContextCompat.getDrawable(this, R.drawable.phc_settings)) { vrOptionsOpen = true }
+        return VrScenePage("apps", getString(R.string.vr_scene_apps_title), listOf(options) + cards,
+            computer?.name.orEmpty(), grid = true, initial = if (cards.isEmpty()) 0 else 1)
+    }
+
+    private fun vrOptionsPage(): VrScenePage {
+        val cards = mutableListOf<VrSceneCard>()
+        fun choice(key: String, group: Int, label: String, chosen: Boolean, enabled: Boolean = true,
+                   select: () -> Unit) {
+            cards += VrSceneCard(key, label, getString(group), if (chosen) "✓" else "",
+                enabled = enabled, activate = select)
+        }
+        if (lastSettingsSummary != null) {
+            cards += VrSceneCard("reuse", getString(R.string.app_last_settings_reuse_description),
+                checked = reuseLastSettings) {
+                reuseLastSettings = !reuseLastSettings
+                appSettingsManager?.setUseLastSettingsEnabled(reuseLastSettings)
+            }
+        }
+        if (displayOptions.isNotEmpty()) {
+            choice("default", R.string.appview_display_selection_title,
+                getString(R.string.appview_display_selection_default), selectedDisplayId == null,
+                select = ::clearDisplaySelection)
+            for (option in displayOptions) {
+                choice("display-${option.id}", R.string.appview_display_selection_title, option.label,
+                    selectedDisplayId == option.id, option.enabled) {
+                    selectedDisplayId = option.id
+                    updateAppViewTargetReminder()
+                }
+            }
+        }
+        for (option in screenCombinationOptions) {
+            choice("layout-${option.value}", R.string.title_screen_combination_mode, option.label,
+                selectedScreenCombinationMode == option.value) { selectScreenCombinationMode(option.value) }
+        }
+        for (mode in AppBackgroundMode.values()) {
+            val label = when (mode) {
+                AppBackgroundMode.Artwork -> R.string.appview_background_mode_artwork
+                AppBackgroundMode.Acrylic -> R.string.appview_background_mode_acrylic
+                AppBackgroundMode.SoftColor -> R.string.appview_background_mode_soft_color
+            }
+            choice("background-${mode.prefValue}", R.string.appview_background_mode_title,
+                getString(label), appBackgroundMode == mode) { selectAppBackgroundMode(mode) }
+        }
+        cards += VrSceneCard("full-settings", getString(R.string.appview_full_settings), activate = ::openStreamSettings)
+        return VrScenePage("launch-options", getString(R.string.appview_quick_settings_title), cards,
+            computer?.name.orEmpty(), back = { vrOptionsOpen = false })
     }
 
     // ==================== UI 组件 - 顶部下拉面板 & 显示器选择 ====================

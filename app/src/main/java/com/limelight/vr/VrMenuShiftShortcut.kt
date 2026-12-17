@@ -72,6 +72,16 @@ internal class VrMenuShiftShortcut {
 
     fun isShiftHeld(deviceId: Int): Boolean = deviceId in shiftDevices
 
+    /** Return true only if this device owns the pending timer. */
+    fun disconnect(deviceId: Int): Boolean {
+        menuDevices.remove(deviceId)
+        shifts.remove(deviceId)
+        if (armedDevice != deviceId) return false
+        armedDevice = null
+        fired = false
+        return true
+    }
+
     fun reset() {
         menuDevices.clear()
         shifts.clear()

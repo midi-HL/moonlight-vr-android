@@ -1,6 +1,7 @@
 package com.limelight.vr
 
 import android.app.Activity
+import android.hardware.input.InputManager
 import android.app.ActivityManager
 import android.app.Application
 import android.app.Dialog
@@ -42,11 +43,8 @@ internal fun VrGamepadRouter.cancelStreamMenuHold(cancelTimer: () -> Unit) {
 /**
  * Application-wide VR state. Registered once from [com.limelight.LimelightApplication].
  *
- * Unlike OpenNOW-VR, VR here is NOT tied to a stream session: an overlay is attached
- * to EVERY Activity's decor view (PcView, AppView, StreamSettings, Game, dialogs),
- * the whole window is captured into a GL texture, and the same texture is drawn to
- * both eyes. Gamepad events are injected into the decor so Android's normal focus
- * navigation keeps working while the headset is on.
+ * Each active window contributes a scene model to one renderer. Page navigation
+ * owns the VR cursor while the foreground stream still receives physical input.
  */
 object VrSession : Application.ActivityLifecycleCallbacks {
     private const val TAG = "MoonlightVR"
@@ -97,6 +95,15 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     private var holdRunnable: Runnable? = null
     private var shiftHold: Runnable? = null
+    // Keyboards may disconnect without ever producing an axis event or a key release.
+    private val shortcutDevices = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = Unit
+        override fun onInputDeviceChanged(deviceId: Int) = Unit
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            if (menuShiftShortcut.disconnect(deviceId)) cancelShiftHold(reset = false)
+            forgetPageKeyUps(deviceId)
+        }
+    }
 
     /** The bundled Cardboard library contains arm64 native code only and requires GLES 3.0. */
     internal fun hasNativeRuntimeSupport(): Boolean {
@@ -170,8 +177,12 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             setPanelOpen(false)
             restoreAllWindows()
         }
-        if (wasEnabled && !enabled) cancelShiftHold()
+        if (wasEnabled && !enabled) {
+            (app?.getSystemService(Context.INPUT_SERVICE) as? InputManager)?.unregisterInputDeviceListener(shortcutDevices)
+            cancelShiftHold()
+        }
         if (!wasEnabled && enabled) {
+            (app?.getSystemService(Context.INPUT_SERVICE) as? InputManager)?.registerInputDeviceListener(shortcutDevices, mainHandler)
             com.limelight.utils.VrToast.dismissAll()
             syncLocalImeWindowPolicy()
             hideLocalImeFromVrWindows()
@@ -249,7 +260,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         if (value) driverSnapshots.beginCapture()
         if (!value) selectedIndex = 0
         streamTools = if (value && enabled && (activeActivity as? Game)?.connected == true) VrStreamTools() else null
-        panelState = PanelState(value, if (value) previous.generation + 1L else previous.generation, streamTools?.tool)
+        panelState = PanelState(value, previous.generation + 1L, streamTools?.tool)
         (activeActivity as? com.limelight.Game)?.onVrPanelChanged(value)
         refreshHosts()
     }
@@ -435,6 +446,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             mainHandler.post { onDriverDisconnected(sourceId) }
             return
         }
+        if (menuShiftShortcut.disconnect(sourceId)) cancelShiftHold(reset = false)
         forgetPageKeyUps(sourceId)
         driverSnapshots.forget(sourceId) { key -> handle(router.onKey(key, VrKeys.ACTION_UP, true, sourceId)) }
     }

@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.limelight.ui.ThemedAppCompatActivity
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSceneCard
 import com.limelight.R
 import com.limelight.binding.input.StickCenterStore
 import com.limelight.utils.UiHelper
@@ -108,6 +110,18 @@ class StickCalibrationActivity : ThemedAppCompatActivity() {
             }
         }
         UiHelper.notifyNewRootView(this)
+    }
+
+    internal fun vrScenePage(): VrScenePage {
+        val cards = mutableListOf(
+            VrSceneCard("save", getString(R.string.stick_calibration_save), enabled = canSave, activate = ::saveCenter),
+            VrSceneCard("reset", getString(R.string.stick_calibration_reset), enabled = canReset, activate = ::resetCenter)
+        )
+        val lines = coordinates.lines().filter { it.isNotBlank() }
+        if (lines.isEmpty()) cards += VrSceneCard("waiting", getString(R.string.stick_calibration_waiting))
+        else lines.drop(1).forEachIndexed { index, line -> cards += VrSceneCard("axis-$index", line) }
+        return VrScenePage("calibration", title.toString(), cards,
+            lines.firstOrNull() ?: getString(R.string.stick_calibration_help), back = { finish() })
     }
 
     private fun saveCenter() {

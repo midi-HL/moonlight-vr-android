@@ -40,6 +40,8 @@ internal class VrSceneActions(
         if (!modal) when (activity) {
             is PcView -> return activity.vrScenePage()
             is AppView -> return activity.vrScenePage()
+            is AppSelectionActivity -> return activity.vrScenePage()
+            is com.limelight.preferences.StickCalibrationActivity -> return activity.vrScenePage()
             is StreamSettings -> return activity.vrScenePage()
             is AddComputerManually -> return activity.vrScenePage()
         }

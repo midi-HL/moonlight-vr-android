@@ -1,6 +1,7 @@
 @file:Suppress("DEPRECATION")
 package com.limelight.preferences
 
+import com.limelight.vr.VrTextInput
 import com.limelight.vr.VrScenePage
 import com.limelight.vr.VrSceneCard
 import android.Manifest
@@ -1384,14 +1385,24 @@ class StreamSettings : ThemedAppCompatActivity() {
             val detail = activeSettingsScreenKey?.let { findPreference<PreferenceScreen>(it) }
             val section = detail ?: categories.firstOrNull { it.key == vrCategory }
             if (section == null) {
+                val host = requireActivity() as StreamSettings
+                val query = host.searchInput?.text?.toString().orEmpty()
+                val search = VrSceneCard("search", getString(R.string.settings_search_hint), query,
+                    icon = ContextCompat.getDrawable(host, R.drawable.ic_search_stylish),
+                    input = VrTextInput(query, false) { host.searchInput?.setText(it.trim()) })
+                val tiles = categories.map { category ->
+                    val key = category.key.orEmpty()
+                    VrSceneCard(key, category.title.toString(),
+                        icon = ContextCompat.getDrawable(host, getIconForCategory(key))) { vrCategory = key }
+                }
+                val subtitle = when {
+                    query.isBlank() -> getString(R.string.vr_scene_settings_subtitle)
+                    tiles.isEmpty() -> getString(R.string.settings_search_no_results)
+                    else -> query
+                }
                 return VrScenePage("settings", getString(R.string.vr_scene_settings_title),
-                    categories.map { category ->
-                        val key = category.key.orEmpty()
-                        VrSceneCard(key, category.title.toString(),
-                            icon = ContextCompat.getDrawable(requireContext(), getIconForCategory(key))) {
-                            vrCategory = key
-                        }
-                    }, getString(R.string.vr_scene_settings_subtitle), grid = true)
+                    listOf(search) + tiles, subtitle, grid = true, initial = if (tiles.isEmpty()) 0 else 1,
+                    back = if (query.isBlank()) null else ({ host.clearSearchQuery() }))
             }
             val cards = mutableListOf<VrSceneCard>()
             fun append(group: PreferenceGroup) {
@@ -1406,7 +1417,8 @@ class StreamSettings : ThemedAppCompatActivity() {
                         is androidx.preference.TwoStatePreference -> getString(if (pref.isChecked)
                             R.string.vr_scene_setting_on else R.string.vr_scene_setting_off)
                         is ListPreference -> pref.entry?.toString().orEmpty()
-                        is SeekBarPreference -> pref.formatDisplayValue(pref.currentValue)
+                        is SeekBarPreference -> pref.formatDisplayValue(pref.currentValue) +
+                            pref.suffix.orEmpty().let { if (it.length > 1) " $it" else it }
                         else -> ""
                     }
                     val summary = pref.summary?.toString().orEmpty()
@@ -1414,10 +1426,20 @@ class StreamSettings : ThemedAppCompatActivity() {
                     cards += VrSceneCard(pref.key ?: "row-" + cards.size, pref.title?.toString().orEmpty(),
                         summary.takeUnless { it == value }.orEmpty(), value,
                         enabled = pref.isEnabled && (pref.isSelectable || seek != null),
+                        checked = (pref as? androidx.preference.TwoStatePreference)?.isChecked,
+                        fraction = seek?.let { bar ->
+                            (bar.logToLinear(bar.currentValue) - bar.logToLinear(bar.minValue)).toFloat() /
+                                (bar.logToLinear(bar.maxValue) - bar.logToLinear(bar.minValue)).coerceAtLeast(1)
+                        },
                         adjust = seek?.let { bar -> { direction ->
                             val step = (bar.keyStepSize.takeIf { it > 0 } ?: bar.stepSize).coerceAtLeast(1)
-                            val next = (bar.currentValue + direction * step).coerceIn(bar.minValue, bar.maxValue)
-                            if (next != bar.currentValue && bar.callChangeListener(next)) bar.setProgress(next)
+                            val position = bar.logToLinear(bar.currentValue) + direction * step
+                            val next = bar.linearToLog(position).coerceIn(bar.minValue, bar.maxValue)
+                            if (next != bar.currentValue && bar.callChangeListener(next)) {
+                                if (bar.isLogarithmic) PreferenceManager.getDefaultSharedPreferences(requireContext())
+                                    .edit().putBoolean(PreferenceConfiguration.AUTO_ADJUST_BITRATE_PREF_STRING, false).apply()
+                                bar.setProgress(next)
+                            }
                         } }) {
                         when {
                             pref is PreferenceScreen -> openSettingsScreen(pref.key)

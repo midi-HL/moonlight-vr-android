@@ -17,12 +17,8 @@ import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 
 /**
- * Stereo renderer for the whole-window projection.
- *
- * A screen mesh carries the captured Activity window and its dialogs. When a stream is running its
- * frames arrive through a SurfaceTexture (GL_TEXTURE_EXTERNAL_OES).
- * The window bitmap blends over the video. The quick settings panel is a separate flat layer
- * below the stream. Ordinary Activities keep the original head-relative controls.
+ * Renders a curved page, or a flat stream from SurfaceTexture with telemetry to the right.
+ * The separate control surface shares the scene transform and sits below the content.
  *
  * Both eyes sample the SAME quads from slightly different viewpoints — ordinary
  * stereo of a virtual screen, not SBS 3D video. Head pose only changes the view
@@ -31,6 +27,7 @@ import javax.microedition.khronos.egl.EGLConfig
 class VrTheaterRenderer(
     private val capture: VrWindowCapture,
     private val isVideoHost: Boolean,
+    private val sourceAspect: () -> Float = VrVideoSurfaceRegistry::videoAspect,
 ) : CardboardView.Renderer {
     companion object {
         private const val TAG = "VrTheaterRenderer"
@@ -321,7 +318,7 @@ class VrTheaterRenderer(
         }
         frameTool = panelSnapshot.tool
         framePanelOpen = panelSnapshot.open
-        val dockVisible = capture.hasDock && VrSession.enabled && !panelSnapshot.open
+        val dockVisible = capture.hasDock && !panelSnapshot.open
         if (dockVisible != frameDockVisible) meshDirty = true
         frameDockVisible = dockVisible
         framePanelGeneration = panelSnapshot.generation
@@ -384,7 +381,7 @@ class VrTheaterRenderer(
             }
         }
         if (hasVideoFrame) {
-            val aspect = VrVideoSurfaceRegistry.videoAspect().takeIf { it.isFinite() && it > 0f } ?: 0f
+            val aspect = sourceAspect().takeIf { it.isFinite() && it > 0f } ?: 0f
             if (aspect != videoAspect) {
                 videoAspect = aspect
                 meshDirty = true

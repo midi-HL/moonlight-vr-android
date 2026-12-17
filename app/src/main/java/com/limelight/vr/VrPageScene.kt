@@ -17,6 +17,7 @@ internal class VrPageScene(
     private val activity: Activity,
     val actions: VrSceneActions = VrSceneActions(activity),
     private val isVideoHost: Boolean = activity is Game,
+    private val performance: () -> com.limelight.binding.video.PerformanceInfo? = { (activity as? Game)?.vrPerformance() },
 ) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -61,7 +62,7 @@ internal class VrPageScene(
 
     fun drawPage(c: Canvas, root: View, modal: Boolean) {
         if (isVideoHost && !modal) {
-            if (activity is Game) drawStats(c, activity)
+            performance()?.let { drawStats(c, it) }
             return
         }
         val save = c.save()
@@ -149,7 +150,33 @@ internal class VrPageScene(
                     val titleY = if (item.detail.isBlank()) box.centerY() else y+31
                     label(c, item.title, x+32, titleY, 938f, 34f, color)
                     label(c, item.detail, x+32, y+75, 950f, 26f, secondary)
-                    label(c, item.status, box.right-28, box.centerY(), 440f, 32f, mint, Paint.Align.RIGHT)
+                    val accent = if (item.enabled) mint else secondary
+                    when {
+                        item.checked != null -> {
+                            val cy = box.centerY()
+                            val end = box.right - 32f
+                            paint.color = if (item.checked) accent else Color.rgb(75, 95, 116)
+                            c.drawRoundRect(end - 96f, cy - 25f, end, cy + 25f, 25f, 25f, paint)
+                            paint.color = if (item.checked) base else Color.WHITE
+                            c.drawCircle(end - if (item.checked) 25f else 71f, cy, 18f, paint)
+                            label(c, item.status, end - 120f, cy, 300f, 32f, accent, Paint.Align.RIGHT)
+                        }
+                        item.adjust != null -> {
+                            val cx = box.right - 236f
+                            label(c, "‹", cx - 187f, box.centerY(), 50f, 55f, accent, Paint.Align.CENTER)
+                            label(c, "›", cx + 187f, box.centerY(), 50f, 55f, accent, Paint.Align.CENTER)
+                            label(c, item.status, cx, box.centerY() - 8f, 308f, 34f, accent, Paint.Align.CENTER)
+                            item.fraction?.let { position ->
+                                val left = cx - 144f
+                                val cy = box.centerY() + 25f
+                                paint.color = Color.rgb(78, 98, 117)
+                                c.drawRoundRect(left, cy, left + 288f, cy + 7f, 4f, 4f, paint)
+                                paint.color = accent
+                                c.drawRoundRect(left, cy, left + 288f * position.coerceIn(0f, 1f), cy + 7f, 4f, 4f, paint)
+                            }
+                        }
+                        else -> label(c, item.status, box.right-28, box.centerY(), 440f, 32f, accent, Paint.Align.RIGHT)
+                    }
                 }
             }
         }
@@ -185,10 +212,9 @@ internal class VrPageScene(
         c.restoreToCount(save)
     }
 
-    fun drawStats(c: Canvas, game: Game) {
-        val info = game.vrPerformance() ?: return
+    private fun drawStats(c: Canvas, info: com.limelight.binding.video.PerformanceInfo) {
         plate(c, RectF(3f, 3f, 477f, 797f), 34f, base)
-        label(c, game.getString(R.string.vr_scene_stream_title), 32f, 60f, 400f, 39f, mint)
+        label(c, activity.getString(R.string.vr_scene_stream_title), 32f, 60f, 400f, 39f, mint)
         label(c, "${info.initialWidth} × ${info.initialHeight}", 32f, 131f, 418f, 49f)
         val rows = listOf(
             R.string.perf_rd_fps to "%.1f FPS".format(info.renderedFps),
@@ -199,7 +225,7 @@ internal class VrPageScene(
             R.string.perf_frame_loss to "%.1f %%".format(info.lostFrameRate),
             R.string.perf_decode_time to "%.2f ms".format(info.decodeTimeMs))
         rows.forEachIndexed { i, (name, value) ->
-            label(c, game.getString(name), 30f, 210f + i*85, 220f, 28f, secondary)
+            label(c, activity.getString(name), 30f, 210f + i*85, 220f, 28f, secondary)
             label(c, value, 450f, 210f + i*85, 190f, 29f, Color.WHITE, Paint.Align.RIGHT)
         }
     }
