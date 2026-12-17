@@ -5,7 +5,6 @@
     <string name="vr_scene_more_actions">Другие действия</string>
     <string name="vr_scene_more_actions_subtitle">Восстановить сеанс, показать несопряжённые компьютеры или сменить тему</string>
     <string name="vr_scene_apps_title">Приложения</string>
-    <string name="vr_scene_apps_subtitle">Выберите игру или рабочий стол</string>
     <string name="vr_scene_settings_title">Настройки</string>
     <string name="vr_scene_settings_subtitle">Управление с геймпада</string>
     <string name="vr_scene_add_computer_title">Добавить компьютер</string>
@@ -13,11 +12,7 @@
     <string name="vr_scene_stream_title">Трансляция</string>
     <string name="vr_scene_setting_on">Вкл.</string>
     <string name="vr_scene_setting_off">Выкл.</string>
-    <string name="vr_scene_current_page">Текущая страница</string>
-    <string name="vr_scene_controller_hint">Используйте геймпад</string>
-    <string name="vr_scene_dialog">Диалог</string>
     <string name="vr_scene_confirm_hint">A  Подтвердить</string>
-    <string name="vr_scene_focus_hint">Используйте крестовину</string>
     <string name="vr_scene_hosts">Компьютеры</string>
     <string name="vr_scene_back">Назад</string>
     <string name="vr_scene_recenter">По центру</string>
@@ -27,11 +22,9 @@
     <string name="vr_scene_controls">Управление</string>
     <string name="vr_scene_adjust">Изменить</string>
     <string name="vr_scene_tools">Параметры</string>
-    <string name="vr_scene_done">Готово</string>
     <string name="vr_scene_jitter">Джиттер</string>
     <string name="vr_scene_camera">Запуск камеры…</string>
     <string name="vr_scene_pages">LB / RB   Страница</string>
     <string name="vr_scene_change">← →   Изменить</string>
-    <string name="vr_scene_search">Поиск</string>
     <string name="vr_scene_input">A  Ввод     X  Стереть     Y  Готово     B  Отмена</string>
 </resources>

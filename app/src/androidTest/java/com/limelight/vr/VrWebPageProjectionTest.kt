@@ -30,7 +30,7 @@ class VrWebPageProjectionTest {
                         }
                     }
                 }
-                val projection = VrWebPageProjection(webView, "VR help", openedUrl::set)
+                val projection = VrWebPageProjection(webView, "VR help", openedUrl::set, formUrl = "https://example.test/")
                 projectionRef.set(projection)
                 activity.setContentView(webView)
                 webView.loadDataWithBaseURL("https://example.test/help", """
@@ -39,6 +39,21 @@ class VrWebPageProjectionTest {
                     <a href="https://example.test/next">Next help topic</a>
                     <a href="javascript:void(0)">Invalid navigation</a>
                     <a href="file:///data/local">Local file</a>
+                    <input id="hostname" aria-label="Host" value="Desk">
+                    <input type="password" aria-label="Secret" value="NeverShown">
+                    <input type="hidden" value="HiddenValue">
+                    <input type="checkbox" id="active" aria-label="Active">
+                    <select id="mode" aria-label="Mode">
+                      <option>First</option><option disabled>Disabled</option><option>Last</option>
+                    </select>
+                    <button disabled>Unavailable</button>
+                    <button style="display:none">Invisible</button>
+                    <button onclick="setTimeout(function() {
+                        var completed=document.getElementById('active').checked &amp;&amp;
+                            document.getElementById('mode').selectedIndex===2 &amp;&amp;
+                            document.getElementById('hostname').value==='New host';
+                        if(completed) document.title='Updated';
+                    }, 300)">Apply</button>
                     </body></html>
                 """.trimIndent(), "text/html", "UTF-8", null)
             }
@@ -57,6 +72,29 @@ class VrWebPageProjectionTest {
             val link = checkNotNull(loaded.cards.firstOrNull { it.key.startsWith("web-link-") && it.title == "Next help topic" })
             instrumentation.runOnMainSync { link.activate?.invoke() }
             assertEquals("https://example.test/next", openedUrl.get())
+            val controls = loaded.cards.filter { it.key.startsWith("web-form-") }.associateBy { it.title }
+            assertEquals(setOf("Host", "Active", "Mode", "Apply", "Unavailable"), controls.keys)
+            assertTrue(loaded.cards.none { it.status == "NeverShown" || it.status == "HiddenValue" })
+            assertTrue(!controls.getValue("Unavailable").enabled)
+            assertEquals("Desk", controls.getValue("Host").input?.initial)
+            assertEquals("First", controls.getValue("Mode").status)
+            instrumentation.runOnMainSync {
+                checkNotNull(controls.getValue("Host").input).save("New host")
+                checkNotNull(controls.getValue("Active").activate).invoke()
+                checkNotNull(controls.getValue("Mode").adjust).invoke(1)
+                checkNotNull(controls.getValue("Apply").activate).invoke()
+            }
+            val updateDeadline = SystemClock.elapsedRealtime() + 10_000
+            while (SystemClock.elapsedRealtime() < updateDeadline) {
+                instrumentation.runOnMainSync { page = projectionRef.get().page {} }
+                if (page?.title == "Updated") break
+                SystemClock.sleep(60)
+            }
+            val updated = checkNotNull(page)
+            assertEquals("Updated", updated.title)
+            assertEquals(loaded.id, updated.id)
+            assertTrue(updated.cards.any { it.title == "Active" && it.checked == true })
+            assertTrue(updated.cards.any { it.title == "Mode" && it.status == "Last" })
         } finally {
             scenario.onActivity { projectionRef.get()?.dispose() }
             scenario.close()

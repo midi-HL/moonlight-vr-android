@@ -17,6 +17,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import androidx.core.graphics.drawable.toDrawable
+import com.limelight.vr.VrSession
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -211,6 +213,14 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
     private lateinit var appViewTargetReminder: TextView
 
     private var vrOptionsOpen = false
+    private var vrFocusedAppId: Int? = null
+
+    internal fun onVrAppFocused(cardKey: String) {
+        val id = cardKey.toIntOrNull() ?: return
+        val app = appGridAdapter?.itemList?.firstOrNull { it.app.appId == id } ?: return
+        vrFocusedAppId = id
+        updateLastSettingsInfo(app)
+    }
 
     internal fun vrScenePage(): VrScenePage {
         if (vrOptionsOpen) return vrOptionsPage()
@@ -220,14 +230,20 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
             VrSceneCard(item.app.appId.toString(), item.app.appName,
                 if (item.isHidden) getString(R.string.perf_overlay_hidden) else "",
                 if (item.isRunning) getString(R.string.applist_menu_resume) else "",
-                art?.let { BitmapDrawable(resources, it) },
+                art?.toDrawable(resources),
                 options = { showAppActionSheet(index, null) }) {
                 if (lastRunningAppId != 0) showAppActionSheet(index, null)
                 else startStreamWithLastSettingsIfEnabled(item)
             }
         }.orEmpty()
         val options = VrSceneCard("launch-options", getString(R.string.appview_quick_settings_title),
-            icon = ContextCompat.getDrawable(this, R.drawable.phc_settings)) { vrOptionsOpen = true }
+            icon = ContextCompat.getDrawable(this, R.drawable.phc_settings)) {
+            val focused = adapter?.itemList?.let { list ->
+                list.firstOrNull { it.app.appId == vrFocusedAppId } ?: list.firstOrNull()
+            }
+            if (focused != null) updateLastSettingsInfo(focused) else lastSettingsSummary = null
+            vrOptionsOpen = true
+        }
         return VrScenePage("apps", getString(R.string.vr_scene_apps_title), listOf(options) + cards,
             computer?.name.orEmpty(), grid = true, initial = if (cards.isEmpty()) 0 else 1)
     }
@@ -241,7 +257,7 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         }
         if (lastSettingsSummary != null) {
             cards += VrSceneCard("reuse", getString(R.string.app_last_settings_reuse_description),
-                checked = reuseLastSettings) {
+                detail = lastSettingsSummary?.metricsLine.orEmpty(), checked = reuseLastSettings) {
                 reuseLastSettings = !reuseLastSettings
                 appSettingsManager?.setUseLastSettingsEnabled(reuseLastSettings)
             }
@@ -1730,9 +1746,11 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         add(VIEW_DETAILS_ID, R.string.applist_menu_details, sectionStart = true)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Only add an option to create shortcut if box art is loaded
-            // and when we're in grid-mode (not list-mode).
-            if (targetView != null) {
+            // A VR app card owns cached artwork independently of the recycled 2D grid.
+            if (VrSession.enabled && targetView == null &&
+                appGridAdapter?.getLoader()?.peekArt(selectedApp.app)?.isRecycled == false) {
+                add(CREATE_SHORTCUT_ID, R.string.applist_menu_scut)
+            } else if (targetView != null) {
                 val appImageView = targetView.findViewById<ImageView>(R.id.grid_image)
                 if (appImageView != null) {
                     // We have a grid ImageView, so we must be in grid-mode
@@ -1813,7 +1831,9 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
                     return true
                 }
                 // 对于RecyclerView，我们需要从缓存中获取bitmap
-                var appBitmap: Bitmap? = null
+                var appBitmap: Bitmap? = if (VrSession.enabled && targetView == null) {
+                    appGridAdapter?.getLoader()?.peekArt(app.app)?.takeUnless { it.isRecycled }
+                } else null
 
                 // 首先尝试从目标视图获取bitmap
                 if (targetView != null) {

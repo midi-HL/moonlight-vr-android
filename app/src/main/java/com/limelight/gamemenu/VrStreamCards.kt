@@ -3,13 +3,53 @@ package com.limelight.gamemenu
 import android.content.Context
 import com.limelight.R
 import com.limelight.binding.audio.AudioVibrationService
+import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.vr.VrSceneCard
+
+/** A parent can own both a submenu and a quick control. Keep both reachable with A. */
+internal fun vrMenuOptionCards(
+    items: List<GameMenu.MenuOption>,
+    onOption: (GameMenu.MenuOption) -> Unit,
+    onToggle: (GameMenu.InlineControl.Toggle) -> Unit,
+    onSegment: (GameMenu.SegmentOption) -> Unit,
+): List<VrSceneCard> = buildList {
+    items.forEachIndexed { index, option ->
+        val control = option.inlineControl
+        val toggle = control as? GameMenu.InlineControl.Toggle
+        val separateControl = control is GameMenu.InlineControl.Segmented || toggle?.toggleAction != null
+        if (separateControl && option.showChevron && option.runnable != null) {
+            add(VrSceneCard("submenu-$index", option.label, option.subtitle.orEmpty(), "›") { onOption(option) })
+        }
+        if (control is GameMenu.InlineControl.Segmented) {
+            control.segments.forEachIndexed { part, segment ->
+                add(VrSceneCard("segment-$index-$part", segment.label, segment.subtitle ?: option.label,
+                    status = if (segment.selected) "✓" else "") { onSegment(segment) })
+            }
+        } else {
+            val status = when {
+                option.selected -> "✓"
+                option.showChevron && !separateControl -> "›"
+                else -> ""
+            }
+            add(VrSceneCard("option-$index", option.label, option.subtitle.orEmpty(), status,
+                checked = toggle?.checked) {
+                if (toggle?.toggleAction != null) onToggle(toggle) else onOption(option)
+            })
+        }
+    }
+}
+
+internal fun vrMenuOpacity(percent: Int): Float = percent.coerceIn(
+    PreferenceConfiguration.MIN_GAME_MENU_OPACITY,
+    PreferenceConfiguration.MAX_GAME_MENU_OPACITY
+) / 100f
 
 /** Same visibility and callbacks as GameMenuCards. Selection belongs to the VR cursor. */
 internal fun vrStreamCards(
     context: Context,
     state: GameMenuComposeUiState,
     actions: GameMenuCallbacks,
+    onOpacityChanged: (Int) -> Unit,
 ): List<VrSceneCard> = buildList {
     fun label(id: Int) = context.getString(id)
     fun toggle(key: String, title: Int, checked: Boolean, change: (Boolean) -> Unit) {
@@ -96,8 +136,15 @@ internal fun vrStreamCards(
         add(VrSceneCard("crown", state.crownToggleText, activate = actions.onCrownToggle))
         if (state.usbForwardingEnabled) add(VrSceneCard("usb-devices", label(R.string.usb_forward_title),
             activate = actions.onUsbDevices))
-        add(VrSceneCard("opacity", context.getString(R.string.game_menu_opacity_button, state.gameMenuOpacity),
-            activate = { actions.onEditOpacity(GameMenuOpacityAnchor(0, 0)) }))
+        val opacity = state.gameMenuOpacity
+        val minOpacity = PreferenceConfiguration.MIN_GAME_MENU_OPACITY
+        val maxOpacity = PreferenceConfiguration.MAX_GAME_MENU_OPACITY
+        add(VrSceneCard("opacity", label(R.string.title_game_menu_opacity), status = "$opacity%",
+            fraction = (opacity - minOpacity).toFloat() / (maxOpacity - minOpacity),
+            adjust = { direction ->
+                val next = GameMenuOpacityEditor.step(opacity, direction)
+                if (next != opacity) onOpacityChanged(next)
+            }))
     }
     if (visible.bitrate) {
         add(VrSceneCard("rate", label(R.string.game_menu_tab_bitrate),

@@ -43,6 +43,9 @@ internal object VrToolGeometry {
         }
     }
 
+    fun uprightOffset(halfHeight: Float, distance: Float, lift: Float): Float =
+        halfHeight + distance * tan(lift - atan2(halfHeight, distance))
+
     fun build(screen: VrScreenGeometry.Mesh, dock: Boolean, dialog: Boolean = false): Layout {
         val points = screen.positions
         var bottom = 0f

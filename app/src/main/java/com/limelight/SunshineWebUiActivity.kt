@@ -83,7 +83,7 @@ class SunshineWebUiActivity : ThemedActivity() {
         pinnedCertSha256 = parsePinnedCertSha256(intent.getByteArrayExtra(EXTRA_SERVER_CERT))
 
         webView = findViewById(R.id.sunshine_webui)
-        vrProjection = VrWebPageProjection(webView, title.toString(), webView::loadUrl)
+        vrProjection = VrWebPageProjection(webView, title.toString(), webView::loadUrl, formUrl = url)
         progressBar = findViewById(R.id.sunshine_webui_progress)
 
         with(webView.settings) {

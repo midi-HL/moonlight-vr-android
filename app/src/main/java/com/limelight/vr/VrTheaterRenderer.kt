@@ -194,6 +194,8 @@ class VrTheaterRenderer(
     private var frameConnecting = false
     private var toolPositions: FloatBuffer? = null
     private val toolLift = VrMatrix4.identity()
+    private val uprightVideo = VrMatrix4.identity()
+    private var videoHalfHeight = 0f
     private val liftedHead = VrMatrix4.identity()
     private var toolLayout: VrToolGeometry.Layout? = null
     private var framePanelOpen = false
@@ -443,7 +445,13 @@ class VrTheaterRenderer(
             VrMatrix4.rotationInto(toolLift, 1f, 0f, 0f, lift)
             VrMatrix4.multiplyInto(liftedHead, head, toolLift)
         } else head
-        VrMatrix4.multiplyInto(viewMatrix, eyeFromHead, scene)
+        // Without a tracked pose, pitch only the tools. Translate the video and its
+        // telemetry together so their lower edge keeps its angle with no keystone.
+        val upright = isVideoHost && !tracking && !frameConnecting && lift > 0f
+        if (upright) {
+            uprightVideo[13] = VrToolGeometry.uprightOffset(videoHalfHeight, s.screenDistanceMeters, lift)
+        }
+        VrMatrix4.multiplyInto(viewMatrix, eyeFromHead, if (upright) uprightVideo else scene)
         VrMatrix4.multiplyInto(mvpMatrix, projection, viewMatrix)
         if (vertexCount != 0) {
             val videoProgram = video
@@ -460,6 +468,10 @@ class VrTheaterRenderer(
         }
 
         if (isQuickPanelFrameVisible() && panelProgram != null) {
+            if (upright) {
+                VrMatrix4.multiplyInto(viewMatrix, eyeFromHead, scene)
+                VrMatrix4.multiplyInto(mvpMatrix, projection, viewMatrix)
+            }
             // Stream tools share scene rotation so that looking down reveals them.
             enableBitmapBlending()
             drawQuad(panelProgram, mvpMatrix, 1f, GLES20.GL_TEXTURE_2D, quickPanelTextureId,
@@ -640,6 +652,7 @@ class VrTheaterRenderer(
         texCoordBuffer = direct(surface.texCoords)
         if (isVideoHost) {
             val videoMesh = checkNotNull(fittedVideoMesh)
+            videoHalfHeight = videoMesh.positions[4]
             videoVertexCount = videoMesh.vertexCount
             videoPositionBuffer = direct(videoMesh.positions)
             // Transform or flip video independently of the Android UI.

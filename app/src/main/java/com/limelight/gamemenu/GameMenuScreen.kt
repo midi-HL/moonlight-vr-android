@@ -207,6 +207,9 @@ internal fun GameMenuScreen(
     }
     var handledRestoreFocusRequestToken by remember { mutableIntStateOf(0) }
     LaunchedEffect(appContext) {
+        // The 2D showcase would intercept Back behind the VR menu.
+        // Leave it pending for the next visit to the native game menu.
+        if (com.limelight.vr.VrSession.enabled) return@LaunchedEffect
         val (store, shouldShow) = withContext(Dispatchers.IO) {
             val loadedStore = FeatureGuideStore(appContext)
             loadedStore to loadedStore.shouldShow(FeatureGuideRegistry.GameMenuDiscovery)

@@ -1437,13 +1437,13 @@ class StreamSettings : ThemedAppCompatActivity() {
                             val next = bar.linearToLog(position).coerceIn(bar.minValue, bar.maxValue)
                             if (next != bar.currentValue && bar.callChangeListener(next)) {
                                 if (bar.isLogarithmic) PreferenceManager.getDefaultSharedPreferences(requireContext())
-                                    .edit().putBoolean(PreferenceConfiguration.AUTO_ADJUST_BITRATE_PREF_STRING, false).apply()
+                                    .edit { putBoolean(PreferenceConfiguration.AUTO_ADJUST_BITRATE_PREF_STRING, false) }
                                 bar.setProgress(next)
                             }
                         } }) {
                         when {
                             pref is PreferenceScreen -> openSettingsScreen(pref.key)
-                            seek != null -> Unit
+                            seek != null -> onDisplayPreferenceDialog(seek)
                             else -> pref.performClick()
                         }
                     }

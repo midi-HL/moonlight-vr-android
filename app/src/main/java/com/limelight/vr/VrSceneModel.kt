@@ -30,6 +30,7 @@ internal data class VrScenePage(
     val input: Boolean = false,
     val initial: Int = 0,
     val back: (() -> Unit)? = null,
+    val opacity: Float = 1f,
 ) {
     val columns get() = if (input) 10 else if (grid) 3 else 1
     val capacity get() = if (input) 40 else if (grid) 6 else 5

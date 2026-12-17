@@ -14,6 +14,10 @@ import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.TextView
 import com.limelight.utils.VrToast as Toast
+import com.limelight.vr.VrSceneCard
+import com.limelight.vr.VrScenePage
+import com.limelight.vr.VrSession
+import com.limelight.vr.VrSheet
 import com.limelight.vr.VrSettingsStore
 import com.limelight.vr.VrViewerProfile
 
@@ -31,6 +35,15 @@ import kotlin.math.roundToInt
 import kotlin.math.abs
 import java.util.Locale
 import com.limelight.utils.UiHelper
+
+/** Accept only values that survive conversion to the integer preference without rounding. */
+internal fun parseSeekBarNumber(text: String, divisor: Int, min: Int, max: Int): Int? {
+    val raw = text.trim().replace(',', '.').toDoubleOrNull() ?: return null
+    val scaled = raw * divisor
+    if (!scaled.isFinite() || scaled < min || scaled > max) return null
+    val value = scaled.roundToInt()
+    return value.takeIf { abs(scaled - value) < 0.001 }
+}
 
 class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
 
@@ -62,9 +75,10 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
         dialog?.window?.setBackgroundDrawableResource(R.drawable.app_dialog_bg_cute)
         tintDialogButtons()
         val alert = dialog as? AlertDialog ?: return
-        if (pref.isLogarithmic) {
+        val recommended = if (pref.isLogarithmic) PreferenceConfiguration.getDefaultBitrate(requireContext()) else null
+        alert.window?.decorView?.setTag(R.id.vr_sheet_model, VrSheet { vrValuePage(alert, recommended) })
+        if (recommended != null) {
             alert.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val recommended = PreferenceConfiguration.getDefaultBitrate(requireContext())
                 syncingNumber = true
                 seekBar?.progress = pref.logToLinear(recommended)
                 syncingNumber = false
@@ -80,7 +94,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
                     input.error = getString(R.string.numeric_parameter_range,
                         pref.formatDisplayValue(pref.minValue), pref.formatDisplayValue(pref.maxValue),
                         pref.suffix.orEmpty())
-                    input.requestFocus()
+                    if (!VrSession.enabled) input.requestFocus()
                 } else {
                     enteredValue = value
                     onClick(alert, AlertDialog.BUTTON_POSITIVE)
@@ -88,6 +102,40 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
                 }
             }
         }
+    }
+
+    // AppDialogStyler installs the VR window hook. Reuse this dialog's validation,
+    // range mapping and commit/cancel paths without exposing its Android layout.
+    private fun vrValuePage(alert: AlertDialog, recommended: Int?): VrScenePage {
+        val bar = checkNotNull(seekBar)
+        val input = numberInput
+        val title = pref.title.toString()
+        val range = getString(R.string.numeric_parameter_range, pref.formatDisplayValue(pref.minValue),
+            pref.formatDisplayValue(pref.maxValue), pref.suffix.orEmpty())
+        val cards = buildList {
+            add(VrSceneCard("vr-value", title, input?.error?.toString() ?: range,
+                if (input != null) input.text.toString() + " " + pref.suffix.orEmpty()
+                else valueText.text.toString(), field = input,
+                fraction = bar.progress.toFloat() / bar.max.coerceAtLeast(1),
+                adjust = { direction ->
+                    useRecommendedBitrate = false
+                    val step = (pref.keyStepSize.takeIf { it > 0 } ?: pref.stepSize).coerceAtLeast(1)
+                    bar.progress += direction * step
+                }))
+            if (recommended != null) {
+                val restore = alert.getButton(AlertDialog.BUTTON_NEUTRAL)
+                add(VrSceneCard("vr-recommend", restore.text.toString(),
+                    getString(R.string.summary_recommended_bitrate,
+                        pref.formatDisplayValue(recommended)),
+                    if (useRecommendedBitrate) "✓" else "") { restore.performClick() })
+            }
+            val save = alert.getButton(AlertDialog.BUTTON_POSITIVE)
+            val cancel = alert.getButton(AlertDialog.BUTTON_NEGATIVE)
+            add(VrSceneCard("vr-save", save.text.toString()) { save.performClick() })
+            add(VrSceneCard("vr-cancel", cancel.text.toString()) { cancel.performClick() })
+        }
+        return VrScenePage("vr-adjust-" + pref.key, title, cards,
+            subtitle = pref.dialogMessageText.orEmpty(), back = { alert.cancel() })
     }
 
     @SuppressLint("UseCompatLoadingForDrawables")
@@ -124,6 +172,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
             numberInput?.apply {
                 visibility = View.VISIBLE
                 contentDescription = pref.title
+                if (VrSession.enabled) showSoftInputOnFocus = false
                 inputType = InputType.TYPE_CLASS_NUMBER or
                     (if (pref.divisor == 1) 0 else InputType.TYPE_NUMBER_FLAG_DECIMAL)
             }
@@ -228,6 +277,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
             if (!syncingNumber) {
                 useRecommendedBitrate = false
                 readNumber()?.let { value ->
+                    numberInput?.error = null
                     syncingNumber = true
                     seekBar?.progress = if (pref.isLogarithmic) pref.logToLinear(value) else value
                     syncingNumber = false
@@ -244,6 +294,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
         }
         valueText.text = text
         numberInput?.let { input ->
+            input.error = null
             syncingNumber = true
             val raw = if (pref.divisor == 1) displayValue.toString()
                       else String.format(Locale.ROOT, "%.3f", displayValue / pref.divisor.toDouble())
@@ -253,13 +304,9 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
         }
     }
 
-    private fun readNumber(): Int? {
-        val raw = numberInput?.text?.toString()?.trim()?.replace(',', '.')?.toDoubleOrNull() ?: return null
-        val scaled = raw * pref.divisor
-        if (!scaled.isFinite() || scaled < pref.minValue || scaled > pref.maxValue) return null
-        val value = scaled.roundToInt()
-        return value.takeIf { abs(scaled - value) < 0.001 }
-    }
+    private fun readNumber(): Int? = parseSeekBarNumber(
+        numberInput?.text?.toString().orEmpty(), pref.divisor, pref.minValue, pref.maxValue
+    )
 
     private fun adjustValue(direction: Int) {
         val seekBar = seekBar ?: return

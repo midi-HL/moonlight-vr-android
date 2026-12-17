@@ -1,6 +1,6 @@
 package com.limelight
 
-import android.graphics.drawable.BitmapDrawable
+import androidx.core.graphics.drawable.toDrawable
 import com.limelight.vr.VrSceneCard
 import com.limelight.vr.VrScenePage
 import android.content.ComponentName
@@ -165,7 +165,7 @@ class AppSelectionActivity : ThemedActivity() {
     internal fun vrScenePage(): VrScenePage {
         val cards = if (!::appGridAdapter.isInitialized) emptyList() else appGridAdapter.itemList.map { item ->
             VrSceneCard(item.app.appId.toString(), item.app.appName,
-                icon = appGridAdapter.getLoader()?.peekArt(item.app)?.let { BitmapDrawable(resources, it) },
+                icon = appGridAdapter.getLoader()?.peekArt(item.app)?.toDrawable(resources),
                 enabled = managerBinder != null && pendingAppLaunch == null) { selectApplication(item) }
         }
         return VrScenePage("shortcut-apps", getString(R.string.vr_scene_apps_title), cards,

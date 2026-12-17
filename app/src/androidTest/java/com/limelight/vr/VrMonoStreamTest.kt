@@ -19,6 +19,24 @@ import org.junit.runner.RunWith
 /** A generated edge chart goes through SurfaceTexture, OES and the actual mono renderer. */
 @RunWith(AndroidJUnit4::class)
 class VrMonoStreamTest {
+    private fun checkRectangle(frame: Bitmap, aspect: Float) {
+        val rows = (0 until frame.height).mapNotNull { y ->
+            val x = (0 until frame.width).filter { column ->
+                val p = frame.getPixel(column, y)
+                Color.red(p) > 190 && Color.green(p) < 115 && Color.blue(p) < 65
+            }
+            if (x.size < 4 || x.last() - x.first() < frame.width / 3) null
+            else Triple(y, x.first(), x.last())
+        }
+        val top = rows.first()
+        val bottom = rows.last()
+        assertTrue("Clipped video", top.first > 0 && bottom.first < frame.height - 1)
+        assertEquals("Left edge", top.second.toDouble(), bottom.second.toDouble(), 2.0)
+        assertEquals("Right edge", top.third.toDouble(), bottom.third.toDouble(), 2.0)
+        assertEquals("Video width/height", aspect,
+            (top.third - top.second + 1).toFloat() / (bottom.first - top.first + 1), .035f)
+    }
+
     @Test fun fullWidthAtBothSourceRatios() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
@@ -74,6 +92,7 @@ class VrMonoStreamTest {
                     File(dir, "stream-test-${w/100}x9.png").outputStream().use {
                         assertTrue(frame.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
+                    checkRectangle(frame, w / 900f)
                     val cy = frame.height / 2
                     val edges = (0 until frame.width).filter { x ->
                         val p = frame.getPixel(x, cy)
@@ -109,6 +128,7 @@ class VrMonoStreamTest {
                     File(dir, "stream-menu-${w/100}x9.png").outputStream().use {
                         assertTrue(menu.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
+                    checkRectangle(menu, w / 900f)
                     val bottom = (0 until menu.height).last { y ->
                         val color = menu.getPixel(menu.width * 2 / 5, y)
                         Color.blue(color) > 135 && Color.red(color) < 85 && Color.green(color) in 65..135

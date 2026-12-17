@@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.limelight.ui.ThemedComponentActivity
@@ -300,11 +301,11 @@ class HandbookActivity : ThemedComponentActivity() {
         }
         val title = getString(R.string.handbook_document_center_title)
         val page = when {
-            errorView.visibility == View.VISIBLE -> VrScenePage("handbook-error", title, listOf(
+            errorView.isVisible -> VrScenePage("handbook-error", title, listOf(
                 VrSceneCard("retry", getString(R.string.handbook_retry), errorMessage.text.toString()) {
                     loadPage(currentPage)
                 }), back = back)
-            contentContainer.visibility == View.VISIBLE -> vrProjection?.page(back)
+            contentContainer.isVisible -> vrProjection?.page(back)
             else -> null
         } ?: VrScenePage("handbook", title,
             listOf(VrSceneCard("handbook-loading", getString(R.string.handbook_loading))), back = back)

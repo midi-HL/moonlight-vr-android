@@ -1,8 +1,9 @@
 package com.limelight.vr
 
 import android.graphics.Paint
-import android.net.Uri
+import android.os.SystemClock
 import android.webkit.WebView
+import androidx.core.net.toUri
 import com.limelight.R
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -15,7 +16,13 @@ internal class VrWebPageProjection(
     private val evaluate: (String, (String) -> Unit) -> Unit = { script, result ->
         webView.evaluateJavascript(script) { result(it ?: "null") }
     },
+    formUrl: String? = null,
 ) {
+    private val form = formUrl?.let(::VrWebForm)
+    private val snapshotScript = if (form == null) SCRIPT else SCRIPT.replace("controls:[]", "controls:" + form.snapshot)
+    private var nextSnapshot = Long.MAX_VALUE
+    private var lastEncoded: String? = null
+    private var snapshotNumber = 0
     private var revision = 0
     private var disposed = false
     private var needsSnapshot = false
@@ -26,12 +33,16 @@ internal class VrWebPageProjection(
     fun refresh() {
         if (disposed) return
         revision++
+        lastEncoded = null
+        showLinks = false
+        cards = emptyList()
         needsSnapshot = true
         VrSession.onWindowDirty?.invoke()
     }
 
     fun dispose() {
         disposed = true
+        lastEncoded = null
         revision++
         cards = emptyList()
     }
@@ -39,6 +50,8 @@ internal class VrWebPageProjection(
     fun showText(title: String, text: String) {
         if (disposed) return
         revision++
+        nextSnapshot = Long.MAX_VALUE
+        lastEncoded = null
         needsSnapshot = false
         showLinks = false
         this.title = title
@@ -69,8 +82,13 @@ internal class VrWebPageProjection(
     private fun snapshot() {
         needsSnapshot = false
         val owner = revision
-        evaluate(SCRIPT) { encoded ->
-            if (disposed || revision != owner) return@evaluate
+        val number = ++snapshotNumber
+        nextSnapshot = Long.MAX_VALUE
+        evaluate(snapshotScript) { encoded ->
+            if (disposed || revision != owner || number != snapshotNumber) return@evaluate
+            if (form != null) nextSnapshot = SystemClock.uptimeMillis() + 800
+            if (encoded == lastEncoded) return@evaluate
+            lastEncoded = encoded
             val value = runCatching { JSONTokener(encoded).nextValue() as? JSONObject }.getOrNull()
             title = value?.optString("title").orEmpty().ifBlank { pageTitle }
             val body = paragraphs(value?.optString("text").orEmpty())
@@ -79,7 +97,7 @@ internal class VrWebPageProjection(
                 for (i in 0 until links.length()) {
                     val link = links.optJSONObject(i) ?: continue
                     val url = link.optString("url")
-                    val uri = Uri.parse(url)
+                    val uri = url.toUri()
                     if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) continue
                     val name = link.optString("text").trim().ifBlank { uri.host.orEmpty() }
                     add(VrSceneCard("web-link-$i", name, detail = uri.host.orEmpty(), activate = {
@@ -87,11 +105,26 @@ internal class VrWebPageProjection(
                     }))
                 }
             }
+            val controls = value?.optJSONArray("controls")
+            val fields = if (form != null && controls != null) {
+                form.cards(controls, webView.context.getString(R.string.vr_scene_adjust)) { action ->
+                    if (!disposed && owner == revision) {
+                        evaluate(action) {
+                            if (!disposed && owner == revision) {
+                                needsSnapshot = true
+                                VrSession.onWindowDirty?.invoke()
+                            }
+                        }
+                    }
+                }
+            } else emptyList()
+            if (links.isEmpty()) showLinks = false
             cards = buildList {
-                if (links.isNotEmpty() && body.size >= 5) {
+                if (links.isNotEmpty() && body.size + fields.size >= 5) {
                     add(VrSceneCard("web-links", webView.context.getString(R.string.vr_scene_more_actions),
                         status = links.size.toString()) { showLinks = true })
                 }
+                addAll(fields)
                 addAll(body)
                 addAll(links)
                 if (isEmpty()) add(VrSceneCard("web-reload", webView.context.getString(R.string.display_scale_refresh)) {
@@ -105,10 +138,7 @@ internal class VrWebPageProjection(
     private var showLinks = false
 
     fun page(back: () -> Unit): VrScenePage {
-        if (needsSnapshot && !disposed) {
-            showLinks = false
-            snapshot()
-        }
+        if (!disposed && (needsSnapshot || SystemClock.uptimeMillis() >= nextSnapshot)) snapshot()
         val visible = if (showLinks) cards.filter { it.key.startsWith("web-link-") } else cards
         return VrScenePage("web-$revision-$showLinks", title, visible, back = {
             if (showLinks) showLinks = false else back()
@@ -123,7 +153,7 @@ internal class VrWebPageProjection(
                 if(r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden')
                     links.push({text:(e.innerText||e.getAttribute('aria-label')||'').slice(0,256),url:e.href});
             }
-            return {title:document.title||'',text:document.body?document.body.innerText.slice(0,60000):'',links:links};
+            return {controls:[],title:document.title||'',text:document.body?document.body.innerText.slice(0,60000):'',links:links};
         })()"""
     }
 }

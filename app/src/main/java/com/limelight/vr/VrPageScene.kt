@@ -8,6 +8,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withScale
 import com.limelight.Game
 import com.limelight.R
 import com.limelight.preferences.StreamSettings
@@ -73,26 +75,27 @@ internal class VrPageScene(
             } else performance()?.let { drawStats(c, it) }
             return
         }
-        val save = c.save()
-        c.scale(c.width / 1600f, c.height / 900f)
-        plate(c, RectF(12f, 12f, 1588f, 888f), 48f, base)
-        if (activity is VrScanActivity && !modal) {
-            val preview = RectF(60f, 42f, 1540f, 744f)
-            if (!activity.drawPreview(c, preview)) {
-                label(c, activity.getString(R.string.vr_scene_camera), 800f, 392f, 1400f, 42f, mint, Paint.Align.CENTER)
-            } else {
-                paint.color = mint
-                paint.strokeWidth = 6f
-                for (x in listOf(548f, 1052f)) for (y in listOf(160f, 626f)) {
-                    c.drawLine(x, y, x + if (x < 800f) 48f else -48f, y, paint)
-                    c.drawLine(x, y, x, y + if (y < 410f) 48f else -48f, paint)
+        c.withScale(c.width / 1600f, c.height / 900f) {
+            val page = if (scanner && !modal) null else actions.content(root, modal)
+            val backdrop = Color.argb((245 * (page?.opacity ?: 1f).coerceIn(0f, 1f)).toInt(), 12, 22, 39)
+            plate(c, RectF(12f, 12f, 1588f, 888f), 48f, backdrop)
+            if (activity is VrScanActivity && !modal) {
+                val preview = RectF(60f, 42f, 1540f, 744f)
+                if (!activity.drawPreview(c, preview)) {
+                    label(c, activity.getString(R.string.vr_scene_camera), 800f, 392f, 1400f, 42f, mint, Paint.Align.CENTER)
+                } else {
+                    paint.color = mint
+                    paint.strokeWidth = 6f
+                    for (x in listOf(548f, 1052f)) for (y in listOf(160f, 626f)) {
+                        c.drawLine(x, y, x + if (x < 800f) 48f else -48f, y, paint)
+                        c.drawLine(x, y, x, y + if (y < 410f) 48f else -48f, paint)
+                    }
                 }
+                label(c, activity.getString(R.string.qr_scan_prompt), 800f, 813f, 1450f, 36f, Color.WHITE, Paint.Align.CENTER)
+            } else {
+                drawPageContents(c, checkNotNull(page), modal)
             }
-            label(c, activity.getString(R.string.qr_scan_prompt), 800f, 813f, 1450f, 36f, Color.WHITE, Paint.Align.CENTER)
-        } else {
-            drawPageContents(c, root, modal)
         }
-        c.restoreToCount(save)
     }
 
     /** Rebuilds native dialogs as VR cards. The window's 2D pixels are never projected. */
@@ -104,8 +107,7 @@ internal class VrPageScene(
         drawPage(c, root, modal = true)
     }
 
-    private fun drawPageContents(c: Canvas, root: View, modal: Boolean) {
-        val page = actions.content(root, modal)
+    private fun drawPageContents(c: Canvas, page: VrScenePage, modal: Boolean) {
         val index = actions.navigation.selected(page.id, page.keys, page.initial)
         val first = index / page.capacity * page.capacity
         val pages = (page.cards.size + page.capacity - 1) / page.capacity
@@ -127,23 +129,24 @@ internal class VrPageScene(
             val focused = index == i && (modal || !actions.dock.focused)
             val item = page.cards[i]
             val color = if (item.enabled) Color.WHITE else secondary
-            plate(c, box, 25f, if (focused) selected else Color.rgb(26, 41, 62), focused)
+            val background = if (focused) selected else Color.rgb(26, 41, 62)
+            val opacity = (255 * page.opacity.coerceIn(0f, 1f)).toInt()
+            plate(c, box, 25f, (background and 0xffffff) or (opacity shl 24), focused)
             when {
                 page.input -> label(c, item.title, box.centerX(), box.centerY(), box.width(), 56f, color, Paint.Align.CENTER)
                 page.grid -> {
                     val art = (item.icon as? BitmapDrawable)?.bitmap
                     if (art != null && !art.isRecycled && (android.os.Build.VERSION.SDK_INT < 26 ||
                             art.config != Bitmap.Config.HARDWARE)) {
-                        val clip = c.save()
-                        c.clipPath(Path().apply { addRoundRect(box, 25f, 25f, Path.Direction.CW) })
-                        val scale = maxOf(box.width() / art.width, box.height() / art.height)
-                        val dx = art.width * scale / 2
-                        val dy = art.height * scale / 2
-                        c.drawBitmap(art, null, RectF(box.centerX()-dx, box.centerY()-dy, box.centerX()+dx, box.centerY()+dy), paint)
-                        paint.shader = LinearGradient(x, y, x, box.bottom, 0x22000000, 0xee071020.toInt(), Shader.TileMode.CLAMP)
-                        c.drawRect(box, paint)
-                        paint.shader = null
-                        c.restoreToCount(clip)
+                        c.withClip(Path().apply { addRoundRect(box, 25f, 25f, Path.Direction.CW) }) {
+                            val scale = maxOf(box.width() / art.width, box.height() / art.height)
+                            val dx = art.width * scale / 2
+                            val dy = art.height * scale / 2
+                            c.drawBitmap(art, null, RectF(box.centerX()-dx, box.centerY()-dy, box.centerX()+dx, box.centerY()+dy), paint)
+                            paint.shader = LinearGradient(x, y, x, box.bottom, 0x22000000, 0xee071020.toInt(), Shader.TileMode.CLAMP)
+                            c.drawRect(box, paint)
+                            paint.shader = null
+                        }
                         if (focused) plate(c, box, 25f, Color.TRANSPARENT, true)
                     } else {
                         val symbol = item.icon?.takeUnless { it is BitmapDrawable }?.mutate()
@@ -200,24 +203,23 @@ internal class VrPageScene(
     }
 
     fun drawDock(c: Canvas) {
-        val save = c.save()
-        c.scale(c.width / 1500f, c.height / 300f)
-        plate(c, RectF(12f, 61f, 1488f, 239f), 89f, Color.argb(225, 13, 27, 43))
-        val names = listOf(R.string.vr_scene_hosts, R.string.vr_scene_settings_title,
-            R.string.vr_scene_back, R.string.vr_scene_recenter, R.string.vr_panel_exit)
-        val symbols = listOf(R.drawable.phc_host, R.drawable.phc_settings, R.drawable.ic_arrow_back_24,
-            R.drawable.ic_vr_headset, R.drawable.phc_perf_monitor)
-        val dock = actions.dock
-        for (i in names.indices) {
-            val x = 34f + 286f * i
-            val active = dock.focused && dock.selectedIndex == i
-            val current = !dock.focused && i == (if (activity is StreamSettings) 1 else 0)
-            if (active || current) plate(c, RectF(x, 80f, x+286, 220f), 70f, selected, active)
-            glyph(c, icon(symbols[i]), x + 47, 150f, 46)
-            label(c, if (i == 4) "2D" else activity.getString(names[i]), x + 81, 150f, 189f, 35f,
-                if (active || current) mint else Color.WHITE)
+        c.withScale(c.width / 1500f, c.height / 300f) {
+            plate(c, RectF(12f, 61f, 1488f, 239f), 89f, Color.argb(225, 13, 27, 43))
+            val names = listOf(R.string.vr_scene_hosts, R.string.vr_scene_settings_title,
+                R.string.vr_scene_back, R.string.vr_scene_recenter, R.string.vr_panel_exit)
+            val symbols = listOf(R.drawable.phc_host, R.drawable.phc_settings, R.drawable.ic_arrow_back_24,
+                R.drawable.ic_vr_headset, R.drawable.phc_perf_monitor)
+            val dock = actions.dock
+            for (i in names.indices) {
+                val x = 34f + 286f * i
+                val active = dock.focused && dock.selectedIndex == i
+                val current = !dock.focused && i == (if (activity is StreamSettings) 1 else 0)
+                if (active || current) plate(c, RectF(x, 80f, x+286, 220f), 70f, selected, active)
+                glyph(c, icon(symbols[i]), x + 47, 150f, 46)
+                label(c, if (i == 4) "2D" else activity.getString(names[i]), x + 81, 150f, 189f, 35f,
+                    if (active || current) mint else Color.WHITE)
+            }
         }
-        c.restoreToCount(save)
     }
 
     private fun drawStats(c: Canvas, info: com.limelight.binding.video.PerformanceInfo) {

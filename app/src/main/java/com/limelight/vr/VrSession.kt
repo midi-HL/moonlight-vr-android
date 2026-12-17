@@ -341,7 +341,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             else if (pageOwnedKeyUps[key] == event.downTime && event.keyCode !in VrKeys.FOCUS_KEYS) return true
             if (enabled && !panelOpen && (activeActivity !is Game || inDialog) &&
                 (isControllerKey || event.keyCode in VrKeys.FOCUS_KEYS || event.keyCode == VrKeys.ENTER ||
-                    event.keyCode == VrKeys.ESCAPE) &&
+                    event.keyCode == VrKeys.ESCAPE || event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)) &&
                 activeHost?.onPageKeyEvent(event, inDialog) == true) {
                 pageOwnedKeyUps[key] = event.downTime
                 onWindowDirty?.invoke()
@@ -458,6 +458,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         // Alpha exactly zero makes Android 15 InputDispatcher reject this focused window as NOT_VISIBLE.
         val alpha: VrFloatingWindowAlpha = VrFloatingWindowAlpha(0.0001f),
         val dim: VrFloatingWindowAlpha = VrFloatingWindowAlpha(),
+        var originalUi: Int? = null,
     )
     private val dialogDecors = ArrayList<DialogWindow>()
 
@@ -505,6 +506,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         onWindowDirty?.invoke()
     }
 
+    @Suppress("DEPRECATION")
     private fun updateFloatingWindow(
         entry: DialogWindow,
         forceVisible: Boolean = false,
@@ -514,6 +516,15 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         val decor = entry.decor.get() ?: return
         val hidden = !forceVisible && enabled && hosts.containsKey(owner) && decor.isAttachedToWindow
         val window = entry.window?.get()
+        if (hidden) {
+            if (entry.originalUi == null) entry.originalUi = decor.systemUiVisibility
+            val flags = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            if (flags != decor.systemUiVisibility) decor.systemUiVisibility = flags
+        } else {
+            entry.originalUi?.let { decor.systemUiVisibility = it }
+            entry.originalUi = null
+        }
         if (window != null) {
             val attributes = window.attributes
             val alpha = entry.alpha.update(attributes.alpha, hidden)

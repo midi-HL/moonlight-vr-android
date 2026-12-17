@@ -137,10 +137,12 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.BUTTON_A)
             waitUntil("settings details") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().id.startsWith("settings/") }
             photo("04-details")
+            var bitrateRow = -1
             var row = -1
             var initial = false
             inst.runOnMainSync {
                 val page = (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage()
+                bitrateRow = page.keys.indexOf(PreferenceConfiguration.BITRATE_PREF_STRING)
                 row = page.keys.indexOf(adaptive)
                 assertTrue(row > 0)
                 initial = checkNotNull(page.cards[row].checked)
@@ -158,6 +160,20 @@ class VrSingleEyeJourneyTest {
             photo("04b-setting-updated")
             key(VrKeys.BUTTON_A)
             waitUntil("adaptive bitrate restored") { preferences.getBoolean(adaptive, !initial) == initial }
+            assertTrue("Bitrate before adaptive toggle", bitrateRow in 0 until row)
+            repeat(row - bitrateRow) { key(VrKeys.DPAD_UP) }
+            key(VrKeys.BUTTON_A)
+            fun topDialog() = VrSession.activeDialogDecors(checkNotNull(VrSession.focusedActivityForTest()).window.decorView).lastOrNull()
+            waitUntil("exact bitrate controls") {
+                val sheet = topDialog()?.getTag(com.limelight.R.id.vr_sheet_model) as? VrSheet
+                sheet?.content?.invoke()?.keys?.containsAll(listOf("vr-value", "vr-recommend", "vr-save", "vr-cancel")) == true
+            }
+            photo("04c-bitrate")
+            key(VrKeys.BUTTON_A)
+            photo("04d-decimal")
+            key(VrKeys.BUTTON_B)
+            key(VrKeys.BUTTON_B)
+            waitUntil("cancel bitrate dialog") { topDialog() == null }
             key(VrKeys.BUTTON_B)
             waitUntil("category return") { (VrSession.focusedActivityForTest() as StreamSettings).vrScenePage().id == "settings" }
             key(VrKeys.BUTTON_B)

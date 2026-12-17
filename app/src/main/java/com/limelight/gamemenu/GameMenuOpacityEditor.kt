@@ -20,6 +20,17 @@ internal object GameMenuOpacityEditor {
     private const val POPUP_HEIGHT_DP = 148
     private const val POPUP_MARGIN_DP = 2
 
+    private val opacityStops = buildOpacityStops(
+        PreferenceConfiguration.MIN_GAME_MENU_OPACITY,
+        PreferenceConfiguration.MAX_GAME_MENU_OPACITY
+    )
+
+    internal fun step(current: Int, direction: Int): Int = when {
+        direction > 0 -> opacityStops.firstOrNull { it > current } ?: opacityStops.last()
+        direction < 0 -> opacityStops.lastOrNull { it < current } ?: opacityStops.first()
+        else -> current
+    }
+
     @Suppress("DEPRECATION")
     fun show(
         context: Context,
@@ -36,7 +47,6 @@ internal object GameMenuOpacityEditor {
         val seekBar = content.findViewById<SeekBar>(R.id.game_menu_opacity_seekbar)
         val minimum = PreferenceConfiguration.MIN_GAME_MENU_OPACITY
         val maximum = PreferenceConfiguration.MAX_GAME_MENU_OPACITY
-        val opacityStops = buildOpacityStops(minimum, maximum)
 
         fun currentOpacity(): Int = seekBar.progress + minimum
         fun nearestOpacity(opacity: Int): Int = opacityStops.minBy { stop ->
@@ -75,9 +85,7 @@ internal object GameMenuOpacityEditor {
             }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
-                    val currentIndex = opacityStops.indexOf(currentOpacity()).coerceAtLeast(0)
-                    val nextIndex = (currentIndex + direction).coerceIn(opacityStops.indices)
-                    seekBar.progress = opacityStops[nextIndex] - minimum
+                    seekBar.progress = step(currentOpacity(), direction) - minimum
                     true
                 }
                 KeyEvent.ACTION_UP -> {

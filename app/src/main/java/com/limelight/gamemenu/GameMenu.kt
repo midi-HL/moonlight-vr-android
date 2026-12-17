@@ -379,6 +379,12 @@ class GameMenu(
         if (event.action == KeyEvent.ACTION_DOWN) rememberControllerNavigation(event)
         if (dialog === activeChildDialog) {
             if (!dialog.isShowing) return true
+            // A controller editing a VR field must be able to cancel just that field.
+            // Give the window the same first refusal as physical Android key events.
+            if (VrSession.enabled && dialog.window?.callback is com.limelight.vr.VrActivityHooks) {
+                dialog.dispatchDriverKey(event)
+                return true
+            }
             if (activeChildDismissKeyHandler?.invoke(event) == true) return true
             if (UiDismissKeyHandler.handle(event.action, event.keyCode) {
                     prepareForInputOwnerChange()
@@ -1417,37 +1423,15 @@ class GameMenu(
         dialog.window?.decorView?.setTag(R.id.vr_sheet_model, com.limelight.vr.VrSheet {
             val current = state.value
             val cards = mutableListOf<com.limelight.vr.VrSceneCard>()
-            cards += vrStreamCards(game, current, callbacks)
+            cards += vrStreamCards(game, current, callbacks, ::persistGameMenuOpacity)
             val items = when {
                 current.pageLayout == GameMenuPageLayout.MICROPHONE -> emptyList()
                 current.isSubmenu -> current.options
                 else -> current.options + current.superOptions + current.deviceQuickOptions
             }
-            items.forEachIndexed { index, option ->
-                val control = option.inlineControl
-                if (control is InlineControl.Segmented) {
-                    control.segments.forEachIndexed { part, segment ->
-                        cards += com.limelight.vr.VrSceneCard("segment-$index-$part", segment.label,
-                            segment.subtitle ?: option.label, if (segment.selected) "✓" else "") {
-                            handleInlineSegmentClick(segment)
-                        }
-                    }
-                } else {
-                    val toggle = control as? InlineControl.Toggle
-                    val status = when {
-                        toggle != null -> getString(if (toggle.checked) R.string.vr_scene_setting_on else R.string.vr_scene_setting_off)
-                        option.selected -> "✓"
-                        option.showChevron -> "›"
-                        else -> ""
-                    }
-                    cards += com.limelight.vr.VrSceneCard("option-$index", option.label, option.subtitle.orEmpty(), status,
-                        checked = toggle?.checked) {
-                        if (toggle?.toggleAction != null) handleInlineToggle(toggle)
-                        else handleComposeOptionClick(option, dialog)
-                    }
-                }
-            }
+            cards += vrMenuOptionCards(items, callbacks.onOptionClick, callbacks.onInlineToggle, callbacks.onSegmentClick)
             com.limelight.vr.VrScenePage("game/" + current.title, current.title, cards,
+                opacity = vrMenuOpacity(current.gameMenuOpacity),
                 back = { handleDismissRequest(dialog) })
         })
 
@@ -1533,7 +1517,7 @@ class GameMenu(
     }
 
     private fun handleDismissRequest(dialog: ComponentDialog) {
-        if (guideDismissController.dismissIfShowing()) return
+        if (!VrSession.enabled && guideDismissController.dismissIfShowing()) return
         if (!navigateBack()) dialog.cancel()
     }
 
@@ -1683,6 +1667,8 @@ class GameMenu(
         composeUiState?.let { state ->
             state.value = state.value.copy(gameMenuOpacity = boundedOpacity)
         }
+        // Updating the native alpha in VR would briefly expose the hidden 2D dialog.
+        if (VrSession.enabled) return
         activeDialog?.window?.let { window ->
             val layoutParams = window.attributes
             layoutParams.alpha = renderingProfile.windowAlpha(boundedOpacity)

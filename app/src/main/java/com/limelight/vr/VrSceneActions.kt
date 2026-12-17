@@ -22,18 +22,40 @@ internal class VrSceneActions(
     private var editor: Editor? = null
     private class Editor(val owner: View, val field: EditText?, val input: VrTextInput?) {
         var value = input?.initial ?: field?.text?.toString().orEmpty()
-        val symbols = if (((field?.inputType ?: 0) and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER)
-            "1234567890" else "1234567890.:abcdefghijklmnopqrstuvwxyz-_/[]@ !#$%&*+=?ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        private val type = field?.inputType ?: 0
+        private val numeric = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_NUMBER
+        val symbols = if (numeric) buildString {
+            append("1234567890")
+            if (type and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) append('.')
+            if (type and InputType.TYPE_NUMBER_FLAG_SIGNED != 0) append('-')
+        } else ("1234567890.:abcdefghijklmnopqrstuvwxyz-_" + (' '..'~').joinToString(""))
+            .toList().distinct().joinToString("")
+
+        fun delete() {
+            if (value.isNotEmpty()) value = value.substring(0, value.offsetByCodePoints(value.length, -1))
+        }
+
+        fun type(event: android.view.KeyEvent): Boolean {
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_DEL) {
+                delete()
+                return true
+            }
+            if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+            val code = event.unicodeChar
+            if (!Character.isValidCodePoint(code) || Character.isISOControl(code)) return false
+            if (!numeric || code.toChar() in symbols) value += String(Character.toChars(code))
+            return true
+        }
     }
 
     fun content(root: View, modal: Boolean): VrScenePage {
         val edit = editor
         if (edit != null && edit.owner === root && edit.field?.isAttachedToWindow != false) {
             val hidden = edit.input?.password == true || edit.field?.transformationMethod is android.text.method.PasswordTransformationMethod
-            return VrScenePage("edit", (if (hidden) "•".repeat(edit.value.length) else edit.value) + "│",
+            return VrScenePage("edit-" + edit.symbols.length, (if (hidden) "•".repeat(edit.value.length) else edit.value) + "│",
                 edit.symbols.mapIndexed { i, ch -> VrSceneCard("key$i", if (ch == ' ') "␣" else ch.toString()) {
                     edit.value += ch
-                } }, activity.getString(R.string.vr_scene_input), grid = true, input = true)
+                } }, edit.field?.hint?.toString().orEmpty(), grid = true, input = true)
         }
         editor = null
         if (modal) (root.getTag(R.id.vr_sheet_model) as? VrSheet)?.let { return it.content() }
@@ -138,6 +160,11 @@ internal class VrSceneActions(
             }
             return false
         }
+        val activeEditor = editor
+        if (activeEditor != null && activeEditor.owner === root &&
+            event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) &&
+            key !in VrKeys.FOCUS_KEYS && key != VrKeys.ENTER && key != VrKeys.BACK &&
+            key != VrKeys.ESCAPE && activeEditor.type(event)) return true
         if (key !in VrKeys.FOCUS_KEYS && key !in intArrayOf(VrKeys.BUTTON_A, VrKeys.BUTTON_B, VrKeys.BUTTON_X,
                 VrKeys.BUTTON_Y, VrKeys.BUTTON_L1, VrKeys.BUTTON_R1, VrKeys.ENTER, VrKeys.BACK, VrKeys.ESCAPE)) return false
         val page = content(root, modal)
@@ -145,7 +172,7 @@ internal class VrSceneActions(
         val cancel = key == VrKeys.BUTTON_B || key == VrKeys.BACK || key == VrKeys.ESCAPE
         if (edit != null && (key == VrKeys.BUTTON_X || key == VrKeys.BUTTON_Y || cancel)) {
             if (repeat) return true
-            if (key == VrKeys.BUTTON_X) edit.value = edit.value.dropLast(1)
+            if (key == VrKeys.BUTTON_X) edit.delete()
             else {
                 if (!cancel) edit.input?.save?.invoke(edit.value) ?: edit.field?.setText(edit.value)
                 editor = null
@@ -197,7 +224,12 @@ internal class VrSceneActions(
                 } else if (key == VrKeys.DPAD_DOWN && selected / page.columns == cardsLastRow(page) &&
                     !modal && edit == null) {
                     dock.focus()
-                } else navigation.move(page.id, keys, page.columns, page.capacity, key, page.initial)
+                } else {
+                    val next = navigation.move(page.id, keys, page.columns, page.capacity, key, page.initial)
+                    if (!modal && activity is AppView && page.id == "apps") {
+                        activity.onVrAppFocused(page.cards[next].key)
+                    }
+                }
             }
         }
         return true

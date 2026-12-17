@@ -10,6 +10,8 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 /** A full-window camera for the same GL scene, without constructing the arm64 Cardboard SDK. */
+// Created only by VrOverlayHost with a live decor and a scene. XML inflation cannot supply them.
+@android.annotation.SuppressLint("ViewConstructor")
 internal class VrMonoView(
     activity: Activity,
     decor: View,

@@ -3,6 +3,7 @@ package com.limelight
 
 import com.limelight.vr.VrScenePage
 import com.limelight.vr.VrSceneCard
+import com.limelight.vr.VrSession
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -724,6 +725,21 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         }
     }
 
+    private var pairingStatus: String? = null
+
+    private fun startPairingStatus(message: String) {
+        pairingStatus = message
+        if (!VrSession.enabled) showToast(message)
+    }
+
+    private fun showPairingFailure(message: String?) {
+        pairingStatus = null
+        if (VrSession.enabled) {
+            Dialog.displayDialog(this, getString(R.string.pair_pairing_title),
+                message?.takeIf { it.isNotBlank() } ?: getString(R.string.pair_fail), false)
+        } else if (message != null) showToast(message)
+    }
+
     internal fun vrScenePage(): VrScenePage {
         val hosts = if (::pcGridAdapter.isInitialized) pcGridAdapter.visibleHosts() else emptyList()
         val cards = hosts.map { host ->
@@ -757,7 +773,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
                 icon = ContextCompat.getDrawable(this@PcView, R.drawable.phc_info)) { AboutDialogLauncher.show(this@PcView) })
         }
         return VrScenePage("hosts", getString(R.string.vr_scene_computers_title), allCards + tools,
-            getString(R.string.vr_scene_computers_subtitle), grid = true)
+            pairingStatus ?: getString(R.string.vr_scene_computers_subtitle), grid = true)
     }
 
     internal fun vrMore() {
@@ -2219,15 +2235,15 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
     private fun doPair(computer: ComputerDetails) {
         if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
-            showToast(getString(R.string.pair_pc_offline))
+            showPairingFailure(getString(R.string.pair_pc_offline))
             return
         }
         if (managerBinder == null) {
-            showToast(getString(R.string.error_manager_not_running))
+            showPairingFailure(getString(R.string.error_manager_not_running))
             return
         }
 
-        showToast(getString(R.string.pairing))
+        startPairingStatus(getString(R.string.pairing))
         uiScope.launch {
             var message: String?
             var success = false
@@ -2301,12 +2317,11 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
                 Dialog.closeDialogs()
             }
 
-            if (message != null) {
-                showToast(message)
-            }
+            pairingStatus = null
             if (success) {
                 doAppList(computer, newlyPaired = true, showHiddenGames = false)
             } else {
+                showPairingFailure(message)
                 startComputerUpdates()
             }
         }
@@ -2360,7 +2375,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
     private fun handleQrPairResult(url: String) {
         val uri = url.toUri()
         if ("moonlight" != uri.scheme || "pair" != uri.host) {
-            showToast(getString(R.string.qr_invalid_code))
+            showPairingFailure(getString(R.string.qr_invalid_code))
             return
         }
 
@@ -2369,7 +2384,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         val pin = uri.getQueryParameter("pin")
 
         if (host == null || pin == null) {
-            showToast(getString(R.string.qr_invalid_code))
+            showPairingFailure(getString(R.string.qr_invalid_code))
             return
         }
 
@@ -2378,7 +2393,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             try { port = portStr.toInt() } catch (ignored: NumberFormatException) {}
         }
 
-        showToast(getString(R.string.qr_pairing))
+        startPairingStatus(getString(R.string.qr_pairing))
         val finalPort = port
         uiScope.launch {
             var message: String?
@@ -2449,17 +2464,16 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
                 message = e.message
             }
 
-            if (message != null) {
-                showToast(message)
-            }
+            pairingStatus = null
             if (success) {
-                showToast(getString(R.string.qr_pair_success))
+                if (!VrSession.enabled) showToast(getString(R.string.qr_pair_success))
                 if (pairedComputer != null) {
                     doAppList(pairedComputer, newlyPaired = true, showHiddenGames = false)
                 } else {
                     startComputerUpdates()
                 }
             } else {
+                showPairingFailure(message)
                 startComputerUpdates()
             }
         }

@@ -5,7 +5,6 @@
     <string name="vr_scene_more_actions">More actions</string>
     <string name="vr_scene_more_actions_subtitle">Restore session, show unpaired computers, or change theme</string>
     <string name="vr_scene_apps_title">Apps</string>
-    <string name="vr_scene_apps_subtitle">Choose a game or desktop</string>
     <string name="vr_scene_settings_title">Settings</string>
     <string name="vr_scene_settings_subtitle">Navigate with the controller</string>
     <string name="vr_scene_add_computer_title">Add computer</string>
@@ -13,11 +12,7 @@
     <string name="vr_scene_stream_title">Streaming</string>
     <string name="vr_scene_setting_on">On</string>
     <string name="vr_scene_setting_off">Off</string>
-    <string name="vr_scene_current_page">Current page</string>
-    <string name="vr_scene_controller_hint">Use the controller to browse</string>
-    <string name="vr_scene_dialog">Dialog</string>
     <string name="vr_scene_confirm_hint">A  Confirm</string>
-    <string name="vr_scene_focus_hint">Use direction buttons</string>
     <string name="vr_scene_hosts">Computers</string>
     <string name="vr_scene_back">Back</string>
     <string name="vr_scene_recenter">Recenter</string>
@@ -27,11 +22,9 @@
     <string name="vr_scene_controls">Controls</string>
     <string name="vr_scene_adjust">Edit</string>
     <string name="vr_scene_tools">Options</string>
-    <string name="vr_scene_done">Done</string>
     <string name="vr_scene_jitter">Jitter</string>
     <string name="vr_scene_camera">Opening camera…</string>
     <string name="vr_scene_pages">LB / RB   Page</string>
     <string name="vr_scene_change">← →   Adjust</string>
-    <string name="vr_scene_search">Search</string>
     <string name="vr_scene_input">A  Insert     X  Delete     Y  Done     B  Cancel</string>
 </resources>
