@@ -11,7 +11,6 @@ import com.limelight.preferences.PreferenceConfiguration
 import android.view.View
 import android.view.ViewGroup
 import androidx.preference.PreferenceManager
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.limelight.PcView
@@ -30,6 +29,7 @@ class VrSingleEyeJourneyTest {
     private val context = inst.targetContext
 
     private fun waitUntil(label: String, success: () -> Boolean) {
+        android.util.Log.i("VrJourney", "Waiting for $label")
         val end = SystemClock.elapsedRealtime() + 15000
         do {
             var ready = false
@@ -98,12 +98,13 @@ class VrSingleEyeJourneyTest {
         val oldAdaptive = preferences.all[adaptive] as? Boolean
         // The initial 2D wallpaper chooser owns focus before the VR journey starts.
         BackgroundSource.markDialogShown(context)
-        var scenario: ActivityScenario<PcView>? = null
         try {
-            scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            scenario.onActivity {
-                VrSession.updateSettings(it, original.copy(enabled = true, singleEyeTestMode = true))
+            // The host discovery animation may never satisfy ActivityScenario's idle barrier.
+            // Start in mono and wait for the attached, focused GL host instead.
+            inst.runOnMainSync {
+                VrSession.updateSettings(context, original.copy(enabled = true, singleEyeTestMode = true))
                 assertTrue(VrSession.enabled)
+                context.startActivity(Intent(context, PcView::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             awaitPage(PcView::class.java)
             waitUntil("add computer") { (VrSession.focusedActivityForTest() as? PcView)?.vrScenePage()?.cards?.firstOrNull()?.title == context.getString(com.limelight.R.string.vr_scene_add_computer_title) }
@@ -187,8 +188,10 @@ class VrSingleEyeJourneyTest {
             assertFalse(VrSession.panelOpen)
             assertTrue(VrSession.panelSnapshot.generation > openGeneration)
         } finally {
-            inst.runOnMainSync { VrSession.updateSettings(context, original) }
-            scenario?.close()
+            inst.runOnMainSync {
+                VrSession.focusedActivityForTest()?.finishAffinity()
+                VrSession.updateSettings(context, original)
+            }
             preferences.edit().apply {
                 if (oldAdaptive == null) remove(adaptive) else putBoolean(adaptive, oldAdaptive)
                 if (previous == null) remove(BackgroundSource.KEY_DIALOG_SHOWN)

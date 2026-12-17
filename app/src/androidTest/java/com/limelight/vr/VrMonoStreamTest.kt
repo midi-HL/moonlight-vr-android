@@ -35,6 +35,9 @@ class VrMonoStreamTest {
         val width = java.util.concurrent.atomic.AtomicInteger(1600)
         try {
             scenario.onActivity { host ->
+                @Suppress("DEPRECATION")
+                host.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 val page = VrPageScene(host, isVideoHost = true, performance = { info })
                 mono = VrMonoView(host, host.window.decorView, true, page,
                     aspect = { width.get() / 900f }, showDock = { true }).also { host.setContentView(it) }
