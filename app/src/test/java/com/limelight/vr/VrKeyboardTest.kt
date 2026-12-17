@@ -26,7 +26,7 @@ class VrKeyboardTest {
         assertEquals("zxcvbnm", keyboard.currentRows[3].filter { it.code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
             .joinToString("") { it.label })
         for (letter in 'a'..'z') {
-            keyboard.focusRequired(KeyEvent.KEYCODE_A + letter - 'a')
+            keyboard.focusRequired(KeyEvent.KEYCODE_A + letter.code - 'a'.code)
             assertEquals(letter.toString(), keyboard.selected.label)
         }
     }
