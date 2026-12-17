@@ -793,7 +793,10 @@ object VrSession : Application.ActivityLifecycleCallbacks {
 
     private fun ensureHost(activity: Activity): VrOverlayHost? {
         hosts[activity]?.let { return it }
-        val decor = activity.window.decorView as? ViewGroup ?: return null
+        // Runtime controller tests can exercise routing with an Activity stub that has
+        // no Window. There is no overlay to install in that case, but input state must
+        // still be allowed to complete without throwing.
+        val decor = runCatching { activity.window }.getOrNull()?.decorView as? ViewGroup ?: return null
         return VrOverlayHost(activity, decor) { onHostWindowChanged(activity) }.also { host ->
             hosts[activity] = host
             host.install()

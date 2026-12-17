@@ -41,8 +41,14 @@ class VrSingleEyeJourneyTest {
         fail("Timed out waiting for $label")
     }
 
-    private fun mono(view: View): Boolean = view is VrMonoView ||
-        (view is ViewGroup && (0 until view.childCount).any { mono(view.getChildAt(it)) })
+    private fun mono(view: View): Boolean = monoView(view) != null
+
+    private fun monoView(view: View): VrMonoView? = when {
+        view is VrMonoView -> view
+        view is ViewGroup -> (0 until view.childCount).asSequence()
+            .mapNotNull { monoView(view.getChildAt(it)) }.firstOrNull()
+        else -> null
+    }
 
     private fun awaitPage(type: Class<out Activity>) {
         waitUntil(type.simpleName) {
@@ -197,7 +203,9 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.BUTTON_A)
             photo("07c-editor-text")
             inst.runOnMainSync {
-                val page = (VrSession.focusedActivityForTest() as AddComputerManually).vrScenePage()
+                val activity = VrSession.focusedActivityForTest() as AddComputerManually
+                val mono = monoView(activity.window.decorView)
+                val page = checkNotNull(mono).scene.actions.content(activity.window.decorView, modal = false)
                 assertEquals("The ?123 action should return to the text QWERTY layer", "1",
                     page.cards.first().title)
             }
