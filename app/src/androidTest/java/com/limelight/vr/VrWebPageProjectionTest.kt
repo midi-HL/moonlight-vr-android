@@ -36,7 +36,7 @@ class VrWebPageProjectionTest {
                 webView.loadDataWithBaseURL("https://example.test/help", """
                     <html><head><title>VR help article</title></head><body>
                     <h1>Visible help text</h1><p>Controller-readable article body.</p>
-                    <a href="https://example.test/next">Next help topic</a>
+                    <a role="button" href="https://example.test/next">Next help topic</a>
                     <a href="javascript:void(0)">Invalid navigation</a>
                     <a href="file:///data/local">Local file</a>
                     <input id="hostname" aria-label="Host" value="Desk">

@@ -15,14 +15,15 @@ internal class VrWebForm(url: String) {
         if(!state) state=document.__moonlightVrForm={ids:new WeakMap(),next:1};
         var modal=document.querySelector('dialog[open],.modal.show,[role=dialog][aria-modal=true]');
         var root=modal&&modal.getClientRects().length?modal:document;
-        var nodes=root.querySelectorAll('input,textarea,select,button,[role=button]:not(a[href])');
+        // Older Android WebViews reject compound selectors inside :not().
+        var nodes=root.querySelectorAll('input,textarea,select,button,[role=button]');
         function visible(e){
             return e.getClientRects().length>0 && getComputedStyle(e).visibility==='visible' &&
                 !e.closest('[hidden],[inert],[aria-hidden=true]');
         }
         function disabled(e){return e.matches(':disabled,[aria-disabled=true]')||e.readOnly;}
         function kind(e){
-            if(e.matches('input[type=password],input[type=hidden],input[type=file]') ||
+            if(e.matches('a[href],input[type=password],input[type=hidden],input[type=file]') ||
                 /password|one-time-code/.test(e.autocomplete)) return '';
             if(e.tagName==='BUTTON'||e.getAttribute('role')==='button') return 'button';
             if(e.tagName==='SELECT') return e.multiple?'':'select';
