@@ -1020,7 +1020,10 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             restoreWindow(activity)
             return
         }
-        val window = activity.window
+        // A few controller/runtime tests use a windowless Activity stub. There is no
+        // system window to make immersive in that case, but the VR state and page
+        // routing remain valid and must still be exercised.
+        val window = runCatching { activity.window }.getOrNull() ?: return
         val floating = activity.hasFloatingOrTranslucentWindow()
         @Suppress("DEPRECATION")
         windowStates.getOrPut(activity) {

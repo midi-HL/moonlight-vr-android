@@ -133,7 +133,11 @@ internal class VrSceneActions(
 
     fun content(root: View, modal: Boolean): VrScenePage {
         val edit = editor
-        if (edit != null && edit.owner === root && edit.field?.isAttachedToWindow != false) {
+        // Keep the VR editor across a native view rebind. A page can briefly detach its
+        // EditText while Android rebuilds the underlying 2D layout, even though the same
+        // Activity and VR root remain active. Dropping the editor here makes a layer switch
+        // (for example ?123 -> ABC) unexpectedly exit to the host page.
+        if (edit != null && edit.owner === root) {
             val hidden = edit.input?.password == true || edit.field?.transformationMethod is android.text.method.PasswordTransformationMethod
             val cards = edit.keyboardRows.flatten().map { key ->
                 val display = if (hidden && key.insert.isNotEmpty()) "•" else key.label
