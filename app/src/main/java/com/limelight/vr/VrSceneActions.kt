@@ -73,6 +73,7 @@ internal class VrSceneActions(
             private set
         var hasSwitchedLayer = false
             private set
+        private var pendingLayerFocusReset = false
         val symbols = if (numeric) buildString {
             append("1234567890")
             if (allowDecimal) append('.')
@@ -91,10 +92,12 @@ internal class VrSceneActions(
                 VrSceneKeyboardLayout.Action.SYMBOLS -> {
                     symbolsPage = true
                     hasSwitchedLayer = true
+                    pendingLayerFocusReset = true
                 }
                 VrSceneKeyboardLayout.Action.TEXT -> {
                     symbolsPage = false
                     hasSwitchedLayer = true
+                    pendingLayerFocusReset = true
                 }
                 VrSceneKeyboardLayout.Action.SPACE -> if (!numeric) value += " "
                 VrSceneKeyboardLayout.Action.DELETE -> delete()
@@ -111,6 +114,10 @@ internal class VrSceneActions(
                 }
             }
             return false
+        }
+
+        fun consumeLayerFocusReset(): Boolean = pendingLayerFocusReset.also {
+            pendingLayerFocusReset = false
         }
 
         fun delete() {
@@ -161,6 +168,9 @@ internal class VrSceneActions(
                         navigation.selectFirst("edit-${edit.symbols.length}", targetKeys)
                     }
                 }
+            }
+            if (edit.consumeLayerFocusReset()) {
+                navigation.selectFirst("edit-${edit.symbols.length}", cards.map { it.key })
             }
             return VrScenePage("edit-" + edit.symbols.length, activity.getString(R.string.vr_scene_keyboard),
                 cards, edit.field?.hint?.toString().orEmpty(), grid = true, input = true,
