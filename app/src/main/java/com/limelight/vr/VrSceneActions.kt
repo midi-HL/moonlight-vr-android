@@ -142,7 +142,16 @@ internal class VrSceneActions(
             val cards = edit.keyboardRows.flatten().map { key ->
                 val display = if (hidden && key.insert.isNotEmpty()) "•" else key.label
                 VrSceneCard("ime-${key.id}", display, enabled = key.action != VrSceneKeyboardLayout.Action.EMPTY) {
-                    if (edit.press(key)) editor = null
+                    if (edit.press(key)) {
+                        editor = null
+                    } else if (key.action == VrSceneKeyboardLayout.Action.TEXT ||
+                        key.action == VrSceneKeyboardLayout.Action.SYMBOLS) {
+                        // A layer switch invalidates the old key id. Keep the cursor on a
+                        // stable, visible key in the new layer instead of falling back to
+                        // the row-3 editor entry (or a stale symbol-page position).
+                        val targetKeys = edit.keyboardRows.flatten().map { "ime-${it.id}" }
+                        navigation.selectFirst("edit-${edit.symbols.length}", targetKeys)
+                    }
                 }
             }
             return VrScenePage("edit-" + edit.symbols.length, activity.getString(R.string.vr_scene_keyboard),

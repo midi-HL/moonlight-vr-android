@@ -6,6 +6,11 @@ internal class VrPageNavigation {
     fun selected(page: String, keys: List<String>, initial: Int = 0): Int =
         selections[page]?.let { keys.indexOf(it) }?.takeIf { it >= 0 } ?: initial.coerceIn(0, keys.lastIndex.coerceAtLeast(0))
 
+    /** Select a deterministic key after changing a page's layout or layer. */
+    fun selectFirst(page: String, keys: List<String>) {
+        keys.firstOrNull()?.let { selections[page] = it }
+    }
+
     fun move(page: String, keys: List<String>, columns: Int, capacity: Int, key: Int, initial: Int = 0): Int {
         if (keys.isEmpty()) return 0
         val current = selected(page, keys, initial)
