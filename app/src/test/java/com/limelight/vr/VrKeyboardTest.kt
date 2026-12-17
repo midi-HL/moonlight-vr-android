@@ -38,7 +38,11 @@ class VrKeyboardTest {
         assertEquals(Layer.SYMBOLS, keyboard.layer)
         keyboard.focusRequired(KeyEvent.KEYCODE_SHIFT_LEFT)
         assertNull(keyboard.confirm())
-        keyboard.focusRequired(KeyEvent.KEYCODE_3)
+        // The symbols page intentionally shows several shifted variants of the
+        // same physical key. Navigate to the top-row `$` cell by position so
+        // this assertion does not select the later `#` cell with the same code.
+        keyboard.move(0, -3)
+        keyboard.move(3 - keyboard.column, 0)
         assertEquals("$", keyboard.label(keyboard.selected))
         assertEquals(VrKeyboard.Stroke(KeyEvent.KEYCODE_3, listOf(Modifier.SHIFT)), keyboard.confirm())
 

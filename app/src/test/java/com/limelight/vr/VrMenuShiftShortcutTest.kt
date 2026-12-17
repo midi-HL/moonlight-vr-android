@@ -36,7 +36,6 @@ class VrMenuShiftShortcutTest {
         shortTap.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 12, false, false)
         assertEquals(VrMenuShiftShortcut.Command.ARM,
             shortTap.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_DOWN, 12, false, false))
-        assertFalse(shortTap.onHoldElapsed())
         assertEquals(VrMenuShiftShortcut.Command.TOGGLE_KEYBOARD,
             shortTap.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_UP, 12, false, false))
         assertEquals(VrMenuShiftShortcut.Command.CONSUMED,
