@@ -31,8 +31,11 @@ internal data class VrScenePage(
     val initial: Int = 0,
     val back: (() -> Unit)? = null,
     val opacity: Float = 1f,
+    val keyboardColumns: Int = 10,
+    val keyboardRows: Int = 0,
+    val inputPreview: String? = null,
 ) {
-    val columns get() = if (input) 10 else if (grid) 3 else 1
-    val capacity get() = if (input) 40 else if (grid) 6 else 5
+    val columns get() = if (input) keyboardColumns.coerceAtLeast(1) else if (grid) 3 else 1
+    val capacity get() = if (input) columns * (keyboardRows.takeIf { it > 0 } ?: 4) else if (grid) 6 else 5
     val keys get() = cards.map { it.key }
 }

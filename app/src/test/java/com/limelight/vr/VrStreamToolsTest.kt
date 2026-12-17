@@ -15,11 +15,7 @@ class VrStreamToolsTest {
 
     private fun VrStreamTools.focus(code: Int) {
         val keys = checkNotNull(keyboard)
-        val row = VrKeyboard.rows.indexOfFirst { line -> line.any { it.code == code } }
-        repeat((row - keys.row).mod(VrKeyboard.rows.size)) { move(0, 1) }
-        val line = VrKeyboard.rows[row]
-        val column = line.indexOfFirst { it.code == code }
-        repeat((column - keys.column).mod(line.size)) { move(1, 0) }
+        assertTrue("keycode $code should be reachable in the current keyboard layer", keys.focus(code))
         assertEquals(code, keys.selected.code)
     }
 
@@ -41,10 +37,23 @@ class VrStreamToolsTest {
         assertEquals(0, recentered)
     }
 
+    @Test fun faceButtonsSwitchTheVisibleTextSymbolsAndPcKeyboardLayers() {
+        val tools = VrStreamTools().apply { openKeyboard() }
+        assertEquals(VrKeyboard.Layer.TEXT, checkNotNull(tools.keyboard).layer)
+        assertTrue(tools.onKeyboardFaceButton(VrKeys.BUTTON_X))
+        assertEquals(VrKeyboard.Layer.SYMBOLS, checkNotNull(tools.keyboard).layer)
+        assertTrue(tools.onKeyboardFaceButton(VrKeys.BUTTON_Y))
+        assertEquals(VrKeyboard.Layer.PC, checkNotNull(tools.keyboard).layer)
+        assertTrue(tools.onKeyboardFaceButton(VrKeys.BUTTON_Y))
+        assertEquals(VrKeyboard.Layer.TEXT, checkNotNull(tools.keyboard).layer)
+        assertFalse(tools.onKeyboardFaceButton(VrKeys.BUTTON_A))
+    }
+
     @Test fun closeKeySendsNothingAndNewSessionStartsWithoutLocksOrFocusFromPreviousSession() {
         val first = VrStreamTools()
         assertFalse(first.pressA())
         val initial = checkNotNull(first.keyboard).selected
+        assertTrue(checkNotNull(first.keyboard).onFaceButton(VrKeys.BUTTON_Y))
         first.focus(KeyEvent.KEYCODE_CTRL_LEFT)
         repeat(2) { assertFalse(first.pressA()) }
         first.focus(KeyEvent.KEYCODE_SHIFT_LEFT)

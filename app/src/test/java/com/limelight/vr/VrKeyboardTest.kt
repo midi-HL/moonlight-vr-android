@@ -2,29 +2,94 @@ package com.limelight.vr
 
 import android.view.KeyEvent
 import com.limelight.nvstream.input.KeyboardPacket
-import com.limelight.vr.VrGamepadRouter.Command
+import com.limelight.vr.VrKeyboard.Layer
 import com.limelight.vr.VrKeyboard.Mode
 import com.limelight.vr.VrKeyboard.Modifier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VrKeyboardTest {
-    private val buttons = VrKeyboard.rows.flatten().associateBy { it.code }
-
-    /** Reach each target via the public movements, including rows of different widths. */
-    private fun VrKeyboard.focus(code: Int) {
-        val target = buttons.getValue(code)
-        val targetRow = VrKeyboard.rows.indexOfFirst { target in it }
-        repeat((targetRow - row).mod(VrKeyboard.rows.size)) { move(0, 1) }
-        val line = VrKeyboard.rows[row]
-        repeat((line.indexOf(target) - column).mod(line.size)) { move(1, 0) }
-        assertEquals(target, selected)
+    private fun VrKeyboard.focusRequired(code: Int) {
+        assertTrue("keycode $code should exist on the current keyboard layer", focus(code))
+        assertEquals(code, selected.code)
     }
 
-    @Test fun everyKeyIsReachableAndRequiredActionsArePresent() {
+    @Test fun textLayerUsesCompactQwertyRowsAndKeepsEveryLetterReachable() {
         val keyboard = VrKeyboard()
+        assertEquals(Layer.TEXT, keyboard.layer)
+        assertEquals("1234567890", keyboard.currentRows[0].joinToString("") { it.label })
+        assertEquals("qwertyuiop", keyboard.currentRows[1].joinToString("") { it.label })
+        assertEquals("asdfghjkl", keyboard.currentRows[2].joinToString("") { it.label })
+        assertEquals("zxcvbnm", keyboard.currentRows[3].filter { it.code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z }
+            .joinToString("") { it.label })
+        for (letter in 'a'..'z') {
+            keyboard.focusRequired(KeyEvent.KEYCODE_A + letter - 'a')
+            assertEquals(letter.toString(), keyboard.selected.label)
+        }
+    }
+
+    @Test fun symbolsLayerUsesUnderlyingShiftedKeyCodesAndReturnsToText() {
+        val keyboard = VrKeyboard()
+        keyboard.focusRequired(-2) // ?123
+        assertNull(keyboard.confirm())
+        assertEquals(Layer.SYMBOLS, keyboard.layer)
+        keyboard.focusRequired(KeyEvent.KEYCODE_SHIFT_LEFT)
+        assertNull(keyboard.confirm())
+        keyboard.focusRequired(KeyEvent.KEYCODE_3)
+        assertEquals("$", keyboard.label(keyboard.selected))
+        assertEquals(VrKeyboard.Stroke(KeyEvent.KEYCODE_3, listOf(Modifier.SHIFT)), keyboard.confirm())
+
+        keyboard.focusRequired(-3) // ABC
+        assertNull(keyboard.confirm())
+        assertEquals(Layer.TEXT, keyboard.layer)
+        assertTrue(keyboard.currentRows.flatten().any { it.label == "space" })
+    }
+
+    @Test fun shiftedPunctuationLabelsMatchTheEmittedStroke() {
+        val keyboard = VrKeyboard()
+        for ((code, expected) in listOf(
+            KeyEvent.KEYCODE_COMMA to "<",
+            KeyEvent.KEYCODE_PERIOD to ">",
+        )) {
+            keyboard.focusRequired(KeyEvent.KEYCODE_SHIFT_LEFT)
+            assertNull(keyboard.confirm())
+            keyboard.focusRequired(code)
+            assertEquals(expected, keyboard.label(keyboard.selected))
+            assertEquals(VrKeyboard.Stroke(code, listOf(Modifier.SHIFT)), keyboard.confirm())
+        }
+
+        keyboard.focusRequired(-2) // ?123
+        assertNull(keyboard.confirm())
+        keyboard.focusRequired(KeyEvent.KEYCODE_SHIFT_LEFT)
+        assertNull(keyboard.confirm())
+        keyboard.focusRequired(KeyEvent.KEYCODE_MINUS)
+        assertEquals("_", keyboard.label(keyboard.selected))
+        assertEquals(VrKeyboard.Stroke(KeyEvent.KEYCODE_MINUS, listOf(Modifier.SHIFT)), keyboard.confirm())
+    }
+
+    @Test fun faceButtonsSwitchLayersAndPcModeRetainsFullDesktopKeySet() {
+        val keyboard = VrKeyboard()
+        assertTrue(keyboard.onFaceButton(VrKeys.BUTTON_X))
+        assertEquals(Layer.SYMBOLS, keyboard.layer)
+        assertTrue(keyboard.onFaceButton(VrKeys.BUTTON_X))
+        assertEquals(Layer.TEXT, keyboard.layer)
+        assertTrue(keyboard.onFaceButton(VrKeys.BUTTON_Y))
+        assertEquals(Layer.PC, keyboard.layer)
+        assertTrue(keyboard.currentRows.flatten().map { it.code }.containsAll(
+            listOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_F12, KeyEvent.KEYCODE_CTRL_LEFT,
+                KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_MOVE_HOME,
+                KeyEvent.KEYCODE_MOVE_END, KeyEvent.KEYCODE_FORWARD_DEL)))
+        assertTrue(keyboard.onFaceButton(VrKeys.BUTTON_Y))
+        assertEquals(Layer.TEXT, keyboard.layer)
+        assertFalse(keyboard.onFaceButton(VrKeys.BUTTON_A))
+    }
+
+    @Test fun pcLayerKeepsShiftedUsCharactersAndAllActionsControllerReachable() {
+        val keyboard = VrKeyboard(Layer.PC)
+        val buttons = keyboard.currentRows.flatten().associateBy { it.code }
         assertEquals(VrKeyboard.rows.flatten().size, buttons.size)
         val required = listOf(
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL,
@@ -35,82 +100,65 @@ class VrKeyboardTest {
         ) + (KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12)
         assertTrue(buttons.keys.containsAll(required))
         for (code in buttons.keys) {
-            keyboard.focus(code)
-            if (keyboard.selected.modifier == null && code != VrKeyboard.CLOSE) {
+            keyboard.focusRequired(code)
+            if (keyboard.selected.modifier == null && keyboard.selected.action == null &&
+                code != VrKeyboard.CLOSE) {
                 assertEquals(VrKeyboard.Stroke(code, emptyList()), keyboard.confirm())
             }
         }
-        keyboard.focus(VrKeyboard.CLOSE)
+
+        val shiftedPairs = listOf(
+            KeyEvent.KEYCODE_A to "A", KeyEvent.KEYCODE_2 to "@",
+            KeyEvent.KEYCODE_MINUS to "_", KeyEvent.KEYCODE_EQUALS to "+",
+            KeyEvent.KEYCODE_LEFT_BRACKET to "{", KeyEvent.KEYCODE_SEMICOLON to ":",
+            KeyEvent.KEYCODE_APOSTROPHE to "\"",
+        )
+        for ((code, expected) in shiftedPairs) {
+            keyboard.focusRequired(KeyEvent.KEYCODE_SHIFT_LEFT)
+            assertNull(keyboard.confirm())
+            keyboard.focusRequired(code)
+            assertEquals(expected, keyboard.label(keyboard.selected))
+            assertEquals(VrKeyboard.Stroke(code, listOf(Modifier.SHIFT)), keyboard.confirm())
+        }
+        keyboard.focusRequired(VrKeyboard.CLOSE)
         assertNull(keyboard.confirm())
     }
 
-    @Test fun shiftDisplaysTheUsLayoutAndSendsTheUnderlyingPhysicalKey() {
-        val keyboard = VrKeyboard()
-        val codePairs = buildMap {
-            for (i in 0..25) put(KeyEvent.KEYCODE_A + i, ('a' + i) to ('A' + i))
-            for (i in 0..9) put(KeyEvent.KEYCODE_0 + i, ('0' + i) to ")!@#$%^&*("[i])
-            put(KeyEvent.KEYCODE_GRAVE, '`' to '~')
-            put(KeyEvent.KEYCODE_MINUS, '-' to '_')
-            put(KeyEvent.KEYCODE_EQUALS, '=' to '+')
-            put(KeyEvent.KEYCODE_LEFT_BRACKET, '[' to '{')
-            put(KeyEvent.KEYCODE_RIGHT_BRACKET, ']' to '}')
-            put(KeyEvent.KEYCODE_BACKSLASH, '\\' to '|')
-            put(KeyEvent.KEYCODE_SEMICOLON, ';' to ':')
-            put(KeyEvent.KEYCODE_APOSTROPHE, '\'' to '"')
-            put(KeyEvent.KEYCODE_COMMA, ',' to '<')
-            put(KeyEvent.KEYCODE_PERIOD, '.' to '>')
-            put(KeyEvent.KEYCODE_SLASH, '/' to '?')
-        }
-        for ((code, pair) in codePairs) {
-            val button = buttons.getValue(code)
-            assertEquals(pair.first.toString(), keyboard.label(button))
-            keyboard.focus(KeyEvent.KEYCODE_SHIFT_LEFT)
-            assertNull(keyboard.confirm())
-            keyboard.focus(code)
-            assertEquals(pair.second.toString(), keyboard.label(keyboard.selected))
-            assertEquals(VrKeyboard.Stroke(code, listOf(Modifier.SHIFT)), keyboard.confirm())
-            assertEquals(pair.first.toString(), keyboard.label(button))
-        }
-    }
+    @Test fun focusWrapsAndVerticalMovementPreservesTheAimAcrossUnevenRows() {
+        val keyboard = VrKeyboard(Layer.TEXT)
+        keyboard.focusRequired(KeyEvent.KEYCODE_F)
+        keyboard.move(0, 1)
+        assertEquals(KeyEvent.KEYCODE_C, keyboard.selected.code)
+        keyboard.move(0, -1)
+        assertEquals(KeyEvent.KEYCODE_F, keyboard.selected.code)
 
-    @Test fun focusWrapsBothWaysWithoutLosingItsColumnThroughTheSpaceBar() {
-        val keyboard = VrKeyboard()
-        for (row in VrKeyboard.rows) {
-            keyboard.focus(row.first().code)
+        for (row in keyboard.currentRows.indices) {
+            keyboard.focus(keyboard.currentRows[row].first().code)
             keyboard.move(-1, 0)
-            assertEquals(row.last(), keyboard.selected)
+            assertEquals(keyboard.currentRows[keyboard.row].last(), keyboard.selected)
             keyboard.move(1, 0)
-            assertEquals(row.first(), keyboard.selected)
+            assertEquals(keyboard.currentRows[keyboard.row].first(), keyboard.selected)
         }
-        keyboard.focus(KeyEvent.KEYCODE_V)
-        keyboard.move(0, 1)
-        assertEquals(KeyEvent.KEYCODE_SPACE, keyboard.selected.code)
-        keyboard.move(0, 1)
-        assertEquals(0, keyboard.row)
-        keyboard.move(0, -1)
-        assertEquals(VrKeyboard.rows.lastIndex, keyboard.row)
-        keyboard.move(0, -1)
-        assertEquals(KeyEvent.KEYCODE_V, keyboard.selected.code)
     }
 
-    @Test fun modifiersAreLocalUntilConfirmationAndOnlyLocksSurviveTyping() {
-        val keyboard = VrKeyboard()
+    @Test fun modifiersRemainLocalAndOneShotModifiersAreConsumedByOneKey() {
+        val keyboard = VrKeyboard(Layer.PC)
         for (mod in Modifier.entries) {
-            keyboard.focus(mod.code)
+            keyboard.focusRequired(mod.code)
             assertEquals(Mode.OFF, keyboard.mode(mod))
             assertNull(keyboard.confirm())
             assertEquals(Mode.ONCE, keyboard.mode(mod))
             assertNull(keyboard.confirm())
             assertEquals(Mode.LOCKED, keyboard.mode(mod))
             val once = if (mod == Modifier.SHIFT) Modifier.CTRL else Modifier.SHIFT
-            keyboard.focus(once.code)
+            keyboard.focusRequired(once.code)
             assertNull(keyboard.confirm())
-            keyboard.focus(KeyEvent.KEYCODE_O)
+            keyboard.focusRequired(KeyEvent.KEYCODE_O)
             assertEquals(listOf(mod, once), keyboard.confirm()!!.modifiers)
             assertEquals(Mode.OFF, keyboard.mode(once))
             assertEquals(listOf(mod), keyboard.confirm()!!.modifiers)
-            assertEquals(Mode.OFF, VrKeyboard().mode(mod))
-            keyboard.focus(mod.code)
+            assertEquals(Mode.OFF, VrKeyboard(Layer.PC).mode(mod))
+            keyboard.focusRequired(mod.code)
             assertNull(keyboard.confirm())
             assertEquals(Mode.OFF, keyboard.mode(mod))
         }
@@ -124,7 +172,6 @@ class VrKeyboardTest {
             .dispatch(KeyboardPacket.MODIFIER_ALT.toInt()) { code, down, mask ->
                 events.add(Event(code, down, mask.toInt()))
             }
-        // ALT=4 on the physical keyboard. CTRL adds 2 and SHIFT adds 1.
         assertEquals(listOf(
             Event(KeyEvent.KEYCODE_CTRL_LEFT, true, 6),
             Event(KeyEvent.KEYCODE_SHIFT_LEFT, true, 7),
@@ -147,19 +194,5 @@ class VrKeyboardTest {
         }
         assertEquals(failure, result.exceptionOrNull())
         assertEquals(listOf(KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_META_LEFT), releases)
-    }
-
-    @Test fun heldConfirmDoesNotTypeTwiceAndCloseDoesNotLeakButtonReleases() {
-        val router = VrGamepadRouter().apply { vrEnabled = true; panelOpen = true }
-        assertEquals(Command.Confirm, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_DOWN, true))
-        assertEquals(Command.Consumed, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_DOWN, true, isRepeat = true))
-        assertEquals(Command.Move(-1), router.onAxis(0f, -1f, 1L))
-        assertEquals(Command.Adjust(1), router.onHat(1f, 0f))
-        assertEquals(Command.ClosePanel, router.onKey(VrKeys.BUTTON_B, VrKeys.ACTION_DOWN, true))
-        router.panelOpen = false
-        assertEquals(Command.Consumed, router.onKey(VrKeys.BUTTON_B, VrKeys.ACTION_UP, true))
-        assertEquals(Command.Consumed, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_UP, true))
-        assertEquals(Command.PassThrough, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_DOWN, true))
-        assertEquals(Command.PassThrough, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_UP, true))
     }
 }

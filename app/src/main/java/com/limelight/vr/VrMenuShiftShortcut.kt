@@ -6,7 +6,7 @@ package com.limelight.vr
  * turn the press into its system application chooser.
  */
 internal class VrMenuShiftShortcut {
-    enum class Command { PASS_THROUGH, CONSUMED, ARM, CANCEL }
+    enum class Command { PASS_THROUGH, CONSUMED, ARM, CANCEL, TOGGLE_KEYBOARD }
 
     private val menuDevices = mutableSetOf<Int>()
     private val shifts = mutableMapOf<Int, MutableSet<Int>>()
@@ -34,9 +34,10 @@ internal class VrMenuShiftShortcut {
                 menuDevices.remove(deviceId)
                 if (shifts[deviceId]?.isEmpty() == true) shifts.remove(deviceId)
                 if (wasArmed) {
+                    val shortPress = !fired
                     armedDevice = null
                     fired = false
-                    return Command.CANCEL
+                    return if (shortPress) Command.TOGGLE_KEYBOARD else Command.CANCEL
                 }
                 return Command.CONSUMED
             }
@@ -50,9 +51,10 @@ internal class VrMenuShiftShortcut {
                 shifts[deviceId]?.remove(keyCode)
                 if (shifts[deviceId]?.isEmpty() == true) shifts.remove(deviceId)
                 if (armedDevice == deviceId && deviceId !in shiftDevices) {
+                    val shortPress = !fired
                     armedDevice = null
                     fired = false
-                    return Command.CANCEL
+                    return if (shortPress) Command.TOGGLE_KEYBOARD else Command.CANCEL
                 }
             }
         }

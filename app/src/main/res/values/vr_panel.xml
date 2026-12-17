@@ -23,6 +23,10 @@
     <string name="vr_tool_center">Recenter</string>
     <string name="vr_tool_close">Close</string>
     <string name="vr_tool_hint">D-pad / stick to move    A Type    B Close</string>
+    <string name="vr_tool_keyboard_text_layer">Text</string>
+    <string name="vr_tool_keyboard_symbols_layer">Symbols</string>
+    <string name="vr_tool_keyboard_pc_layer">PC keys</string>
+    <string name="vr_tool_button_select">Select</string>
     <string name="vr_tool_environment">VR environment</string>
     <string name="vr_tool_style">Background style</string>
     <string name="vr_tool_dusk">Dusk</string>

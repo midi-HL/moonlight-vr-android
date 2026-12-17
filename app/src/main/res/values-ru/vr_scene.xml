@@ -27,4 +27,10 @@
     <string name="vr_scene_pages">LB / RB   Страница</string>
     <string name="vr_scene_change">← →   Изменить</string>
     <string name="vr_scene_input">A  Ввод     X  Стереть     Y  Готово     B  Отмена</string>
+    <string name="vr_scene_keyboard">Клавиатура</string>
+    <string name="vr_scene_keyboard_preview">Предпросмотр текста</string>
+    <string name="vr_scene_keyboard_type">Ввод</string>
+    <string name="vr_scene_keyboard_delete">Удалить</string>
+    <string name="vr_scene_keyboard_done">Готово</string>
+    <string name="vr_scene_keyboard_back">Назад</string>
 </resources>

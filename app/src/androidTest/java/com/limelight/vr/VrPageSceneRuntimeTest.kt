@@ -40,6 +40,12 @@ class VrPageSceneRuntimeTest {
                 pixels.count { Color.alpha(it) > 0 } > pixels.size * .65)
             assertEquals("The red 2D button background must not be projected", 0,
                 pixels.count { it == Color.RED })
+            listOf(0 to 0, bitmap.width - 1 to 0, 0 to bitmap.height - 1,
+                bitmap.width - 1 to bitmap.height - 1).forEach { (x, y) ->
+                assertEquals("The VR scene should preserve all four transparent rounded corners",
+                    Color.TRANSPARENT, bitmap.getPixel(x, y))
+            }
+            assertTrue("The center of the scene should remain visible", Color.alpha(bitmap.getPixel(640, 360)) > 0)
         } finally {
             bitmap.recycle()
         }
@@ -70,6 +76,11 @@ class VrPageSceneRuntimeTest {
             bitmap.eraseColor(Color.TRANSPARENT)
             VrPageScene(activity).drawDialog(Canvas(bitmap), root, .4f)
             assertTrue(Color.alpha(bitmap.getPixel(640, 360)) > 0)
+            listOf(0 to 0, bitmap.width - 1 to 0, 0 to bitmap.height - 1,
+                bitmap.width - 1 to bitmap.height - 1).forEach { (x, y) ->
+                assertEquals("Dialog dimming should stay inside all four rounded corners",
+                    Color.TRANSPARENT, bitmap.getPixel(x, y))
+            }
         } finally {
             bitmap.recycle()
         }

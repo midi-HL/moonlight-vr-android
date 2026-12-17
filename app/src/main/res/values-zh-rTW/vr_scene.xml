@@ -27,4 +27,10 @@
     <string name="vr_scene_pages">LB / RB   翻頁</string>
     <string name="vr_scene_change">← →   調整</string>
     <string name="vr_scene_input">A  輸入     X  刪除     Y  完成     B  取消</string>
+    <string name="vr_scene_keyboard">鍵盤</string>
+    <string name="vr_scene_keyboard_preview">文字預覽</string>
+    <string name="vr_scene_keyboard_type">輸入</string>
+    <string name="vr_scene_keyboard_delete">刪除</string>
+    <string name="vr_scene_keyboard_done">完成</string>
+    <string name="vr_scene_keyboard_back">返回</string>
 </resources>

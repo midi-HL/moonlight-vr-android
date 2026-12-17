@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.cardboard.sdk.HeadTransform
 import com.limelight.PcView
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,7 +84,9 @@ class VrPoseStartupRuntimeTest {
             instrumentation.runOnMainSync {
                 VrSession.updateSettings(context, original.copy(enabled = false, recenterOnEnter = true))
                 capture = VrWindowCapture(View(context), VrPanelView(context), false).also { it.stop() }
-                renderer = VrTheaterRenderer(requireNotNull(capture), false)
+                // This isolated renderer test does not enable the global VR session.
+                renderer = VrTheaterRenderer(requireNotNull(capture), false,
+                    consumeAutomaticRecenter = { true })
             }
             val output = requireNotNull(renderer)
             val pose = HeadTransform()
@@ -110,4 +113,38 @@ class VrPoseStartupRuntimeTest {
             }
         }
     }
+    @Test fun pendingManualCenterConsumesTheAutomaticEpochAtTheSameStablePose() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val original = VrSession.settings
+        var capture: VrWindowCapture? = null
+        var renderer: VrTheaterRenderer? = null
+        var automaticConsumes = 0
+        try {
+            instrumentation.runOnMainSync {
+                VrSession.updateSettings(context, original.copy(enabled = false, recenterOnEnter = true))
+                capture = VrWindowCapture(View(context), VrPanelView(context), false).also { it.stop() }
+                renderer = VrTheaterRenderer(requireNotNull(capture), false,
+                    consumeAutomaticRecenter = { automaticConsumes++; true })
+            }
+            val output = requireNotNull(renderer)
+            output.recenter() // A user request can be queued before the first stable pose.
+            val pose = HeadTransform()
+            output.onNewFrame(pose)
+            SystemClock.sleep(25L)
+            val physical = FloatArray(16).also { Matrix.setRotateM(it, 0, 80f, 1f, 0f, 0f) }
+            Matrix.invertM(pose.headView, 0, physical, 0)
+            repeat(8) {
+                output.onNewFrame(pose)
+                SystemClock.sleep(25L)
+            }
+            assertEquals("Manual centering must not leave the session's one-shot center armed", 1, automaticConsumes)
+        } finally {
+            instrumentation.runOnMainSync {
+                capture?.stop()
+                VrSession.updateSettings(context, original)
+            }
+        }
+    }
+
 }

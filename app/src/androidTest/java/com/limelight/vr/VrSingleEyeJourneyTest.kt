@@ -2,6 +2,7 @@ package com.limelight.vr
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.InputDevice
@@ -187,6 +188,18 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.BUTTON_A)
             key(VrKeys.BUTTON_A)
             photo("07-editor")
+            key(VrKeys.DPAD_DOWN)
+            repeat(9) { key(VrKeys.DPAD_RIGHT) }
+            key(VrKeys.BUTTON_A)
+            photo("07b-editor-symbols")
+            key(VrKeys.DPAD_DOWN)
+            key(VrKeys.BUTTON_A)
+            photo("07c-editor-text")
+            inst.runOnMainSync {
+                val page = (VrSession.focusedActivityForTest() as AddComputerManually).vrScenePage()
+                assertEquals("The ?123 action should return to the text QWERTY layer", "1",
+                    page.cards.first().title)
+            }
             key(VrKeys.BUTTON_Y)
             inst.runOnMainSync {
                 val address = VrSession.focusedActivityForTest() as AddComputerManually
@@ -199,6 +212,19 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.DPAD_DOWN)
             key(VrKeys.BUTTON_A)
             awaitPage(VrScanActivity::class.java)
+            inst.runOnMainSync {
+                val scan = VrSession.focusedActivityForTest() as VrScanActivity
+                val component = android.content.ComponentName(context, VrScanActivity::class.java)
+                val manifest = context.packageManager.getActivityInfo(component, 0)
+                assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, manifest.screenOrientation)
+                val retainedChanges = ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
+                    ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_KEYBOARD or
+                    ActivityInfo.CONFIG_KEYBOARD_HIDDEN
+                assertEquals(retainedChanges, manifest.configChanges and retainedChanges)
+                assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, scan.requestedOrientation)
+                assertEquals(android.content.res.Configuration.ORIENTATION_LANDSCAPE,
+                    scan.resources.configuration.orientation)
+            }
             val sample = Bitmap.createBitmap(720, 480, Bitmap.Config.ARGB_8888)
             try {
                 waitUntil("camera frame with visible detail") {

@@ -78,33 +78,41 @@ internal class VrPageScene(
         c.withScale(c.width / 1600f, c.height / 900f) {
             val page = if (scanner && !modal) null else actions.content(root, modal)
             val backdrop = Color.argb((245 * (page?.opacity ?: 1f).coerceIn(0f, 1f)).toInt(), 12, 22, 39)
-            plate(c, RectF(12f, 12f, 1588f, 888f), 48f, backdrop)
-            if (activity is VrScanActivity && !modal) {
-                val preview = RectF(60f, 42f, 1540f, 744f)
-                if (!activity.drawPreview(c, preview)) {
-                    label(c, activity.getString(R.string.vr_scene_camera), 800f, 392f, 1400f, 42f, mint, Paint.Align.CENTER)
-                } else {
-                    paint.color = mint
-                    paint.strokeWidth = 6f
-                    for (x in listOf(548f, 1052f)) for (y in listOf(160f, 626f)) {
-                        c.drawLine(x, y, x + if (x < 800f) 48f else -48f, y, paint)
-                        c.drawLine(x, y, x, y + if (y < 410f) 48f else -48f, paint)
+            val panel = RectF(12f, 12f, 1588f, 888f)
+            plate(c, panel, 48f, backdrop)
+            c.withClip(Path().apply { addRoundRect(panel, 48f, 48f, Path.Direction.CW) }) {
+                if (activity is VrScanActivity && !modal) {
+                    val preview = RectF(60f, 42f, 1540f, 744f)
+                    if (!activity.drawPreview(c, preview)) {
+                        label(c, activity.getString(R.string.vr_scene_camera), 800f, 392f, 1400f, 42f, mint, Paint.Align.CENTER)
+                    } else {
+                        paint.color = mint
+                        paint.strokeWidth = 6f
+                        for (x in listOf(548f, 1052f)) for (y in listOf(160f, 626f)) {
+                            c.drawLine(x, y, x + if (x < 800f) 48f else -48f, y, paint)
+                            c.drawLine(x, y, x, y + if (y < 410f) 48f else -48f, paint)
+                        }
                     }
+                    label(c, activity.getString(R.string.qr_scan_prompt), 800f, 813f, 1450f, 36f, Color.WHITE, Paint.Align.CENTER)
+                } else {
+                    drawPageContents(c, checkNotNull(page), modal)
                 }
-                label(c, activity.getString(R.string.qr_scan_prompt), 800f, 813f, 1450f, 36f, Color.WHITE, Paint.Align.CENTER)
-            } else {
-                drawPageContents(c, checkNotNull(page), modal)
             }
         }
     }
 
     /** Rebuilds native dialogs as VR cards. The window's 2D pixels are never projected. */
     fun drawDialog(c: Canvas, root: View, dimAmount: Float) {
-        if (dimAmount > 0f) {
-            paint.color = Color.argb((dimAmount.coerceIn(0f, 1f) * 175f).toInt(), 0, 0, 0)
-            c.drawRect(0f, 0f, c.width.toFloat(), c.height.toFloat(), paint)
+        val sx = c.width / 1600f
+        val sy = c.height / 900f
+        val panel = RectF(12f * sx, 12f * sy, 1588f * sx, 888f * sy)
+        c.withClip(Path().apply { addRoundRect(panel, 48f * sx, 48f * sy, Path.Direction.CW) }) {
+            if (dimAmount > 0f) {
+                paint.color = Color.argb((dimAmount.coerceIn(0f, 1f) * 175f).toInt(), 0, 0, 0)
+                c.drawRect(0f, 0f, c.width.toFloat(), c.height.toFloat(), paint)
+            }
+            drawPage(c, root, modal = true)
         }
-        drawPage(c, root, modal = true)
     }
 
     private fun drawPageContents(c: Canvas, page: VrScenePage, modal: Boolean) {
@@ -121,19 +129,35 @@ internal class VrPageScene(
             800f, 430f, 1400f, 44f, secondary, Paint.Align.CENTER)
         val rows = page.capacity / page.columns
         val step = 1512f / page.columns
-        val height = 612f / rows
+        if (page.input) {
+            val preview = RectF(58f, 164f, 1542f, 248f)
+            plate(c, preview, 22f, Color.rgb(19, 33, 49))
+            label(c, activity.getString(R.string.vr_scene_keyboard_preview), 83f, 184f, 350f, 21f, mint)
+            label(c, page.inputPreview.orEmpty(), 83f, 220f, 1430f, 34f, Color.WHITE)
+        }
+        val contentTop = if (page.input) 260f else 194f
+        val height = (806f - contentTop) / rows
         for (i in first until minOf(first + page.capacity, page.cards.size)) {
             val x = 54f + (i - first) % page.columns * step
-            val y = 194f + (i - first) / page.columns * height
+            val y = contentTop + (i - first) / page.columns * height
             val box = RectF(x, y, x + step - 20f, y + height - 14f)
             val focused = index == i && (modal || !actions.dock.focused)
             val item = page.cards[i]
             val color = if (item.enabled) Color.WHITE else secondary
-            val background = if (focused) selected else Color.rgb(26, 41, 62)
+            val background = if (focused) selected else if (page.input) when {
+                item.key.contains("delete") -> Color.rgb(65, 39, 54)
+                item.key.contains("shift") || item.key.contains("symbols") || item.key.contains("text") -> Color.rgb(27, 59, 67)
+                item.key.contains("space") -> Color.rgb(30, 48, 63)
+                item.key.contains("done") || item.key.contains("clear") -> Color.rgb(33, 62, 55)
+                else -> Color.rgb(30, 43, 59)
+            } else Color.rgb(26, 41, 62)
             val opacity = (255 * page.opacity.coerceIn(0f, 1f)).toInt()
             plate(c, box, 25f, (background and 0xffffff) or (opacity shl 24), focused)
             when {
-                page.input -> label(c, item.title, box.centerX(), box.centerY(), box.width(), 56f, color, Paint.Align.CENTER)
+                page.input -> {
+                    val size = if (item.title.length > 4) 34f else if (item.title.length > 1) 42f else 56f
+                    label(c, item.title, box.centerX(), box.centerY(), box.width() - 14f, size, color, Paint.Align.CENTER)
+                }
                 page.grid -> {
                     val art = (item.icon as? BitmapDrawable)?.bitmap
                     if (art != null && !art.isRecycled && (android.os.Build.VERSION.SDK_INT < 26 ||
@@ -199,7 +223,19 @@ internal class VrPageScene(
         }
         val extras = if (page.cards.getOrNull(index)?.options != null) "     X  " + activity.getString(R.string.vr_scene_tools) else ""
         val paging = if (pages > 1) "     " + activity.getString(R.string.vr_scene_pages) else ""
-        label(c, activity.getString(hint) + extras + paging, 800f, 840f, 1500f, 30f, secondary, Paint.Align.CENTER)
+        if (page.input) {
+            drawInputHint(c, 405f, "A", R.string.vr_scene_keyboard_type, Color.rgb(37, 179, 111))
+            drawInputHint(c, 650f, "X", R.string.vr_scene_keyboard_delete, Color.rgb(62, 132, 231))
+            drawInputHint(c, 900f, "Y", R.string.vr_scene_keyboard_done, Color.rgb(227, 177, 48))
+            drawInputHint(c, 1145f, "B", R.string.vr_scene_keyboard_back, Color.rgb(221, 74, 87))
+        } else label(c, activity.getString(hint) + extras + paging, 800f, 840f, 1500f, 30f, secondary, Paint.Align.CENTER)
+    }
+
+    private fun drawInputHint(c: Canvas, x: Float, key: String, labelRes: Int, color: Int) {
+        paint.color = color
+        c.drawCircle(x, 840f, 18f, paint)
+        label(c, key, x, 840f, 30f, 22f, Color.WHITE, Paint.Align.CENTER)
+        label(c, activity.getString(labelRes), x + 30f, 840f, 170f, 27f, secondary)
     }
 
     fun drawDock(c: Canvas) {

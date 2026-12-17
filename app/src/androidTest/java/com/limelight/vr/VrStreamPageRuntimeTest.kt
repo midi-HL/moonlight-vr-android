@@ -70,7 +70,7 @@ class VrStreamPageRuntimeTest {
             tap(VrKeys.BUTTON_A)
             assertTrue(typed.isEmpty())
             val keys = requireNotNull(tools.keyboard)
-            val motion = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, -1f, 0f, 0)
+            val motion = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 0f, 1f, 0)
             try {
                 motion.source = InputDevice.SOURCE_JOYSTICK
                 assertTrue(accept(router.onAxis(motion.getAxisValue(VrKeys.AXIS_X),
@@ -78,11 +78,12 @@ class VrStreamPageRuntimeTest {
             } finally {
                 motion.recycle()
             }
-            assertEquals(KeyEvent.KEYCODE_R, keys.selected.code)
+            assertEquals(3, keys.row)
             fun goTo(row: Int, col: Int) {
-                repeat((row - keys.row).mod(VrKeyboard.rows.size)) { tap(VrKeys.DPAD_DOWN) }
-                repeat((col - keys.column).mod(VrKeyboard.rows[row].size)) { tap(VrKeys.DPAD_RIGHT) }
+                repeat((row - keys.row).mod(keys.currentRows.size)) { tap(VrKeys.DPAD_DOWN) }
+                repeat((col - keys.column).mod(keys.currentRows[row].size)) { tap(VrKeys.DPAD_RIGHT) }
             }
+            assertTrue(keys.onFaceButton(VrKeys.BUTTON_Y))
             goTo(4, 0)
             tap(VrKeys.BUTTON_A)
             goTo(1, 2)
@@ -170,6 +171,11 @@ class VrStreamPageRuntimeTest {
                     assertEquals(captured, VrInputDispatcher.dispatchKey(game, event, false, state, ::deliver))
                 }
             }
+            fun dispatch(code: Int, action: Int, device: Int = pad): Boolean {
+                val at = time++
+                val event = KeyEvent(at, at, action, code, 0, 0, device, 0, 0, InputDevice.SOURCE_GAMEPAD)
+                return VrInputDispatcher.dispatchKey(game, event, false, state, ::deliver)
+            }
             fun stick(deflection: Float, device: Int = pad, axis: Int = MotionEvent.AXIS_X): Boolean {
                 val at = time++
                 val event = MotionEvent.obtain(at, at, MotionEvent.ACTION_MOVE, 1,
@@ -183,8 +189,25 @@ class VrStreamPageRuntimeTest {
                 }
             }
             try {
-                // Seed only the open dock. No preference writes, Activity lifecycle or rendering.
+                // A legacy gamepad can report Start as KEYCODE_MENU. MENU must be captured
+                // before that path reaches Android or the streaming game, even when MENU comes first.
                 enabled.setBoolean(VrSession, true)
+                router.vrEnabled = true
+                tools.set(VrSession, VrStreamTools())
+                panel.set(VrSession, VrSession.PanelState(false, originalPanel.generation, null))
+                owner.set(VrSession, game)
+                val beforeShortcut = forwarded.size
+                assertTrue(dispatch(VrKeys.MENU, KeyEvent.ACTION_DOWN))
+                assertFalse(dispatch(VrKeys.SHIFT_LEFT, KeyEvent.ACTION_DOWN))
+                assertFalse(dispatch(VrKeys.SHIFT_LEFT, KeyEvent.ACTION_UP))
+                assertTrue(dispatch(VrKeys.MENU, KeyEvent.ACTION_UP))
+                assertEquals(VrTool.KEYBOARD, VrSession.panelSnapshot.tool)
+                assertEquals(listOf(VrKeys.SHIFT_LEFT to KeyEvent.ACTION_DOWN,
+                    VrKeys.SHIFT_LEFT to KeyEvent.ACTION_UP), forwarded.drop(beforeShortcut))
+                forwarded.clear()
+                VrSession.setPanelOpen(false)
+
+                // Seed only the open dock. No preference writes, Activity lifecycle or rendering.
                 router.vrEnabled = true
                 router.panelOpen = true
                 tools.set(VrSession, VrStreamTools())
@@ -195,8 +218,20 @@ class VrStreamPageRuntimeTest {
                 assertEquals(VrTool.KEYBOARD, VrSession.panelSnapshot.tool)
                 assertTrue(VrSession.panelSnapshot.generation > dock.generation)
                 val keyboard = requireNotNull(VrSession.streamTools?.keyboard)
-                repeat(2) { tap(VrKeys.DPAD_DOWN) }
-                repeat(keyboard.column) { tap(VrKeys.DPAD_LEFT) }
+                tap(VrKeys.BUTTON_X)
+                assertEquals(VrKeyboard.Layer.SYMBOLS, keyboard.layer)
+                tap(VrKeys.BUTTON_Y)
+                assertEquals(VrKeyboard.Layer.PC, keyboard.layer)
+                tap(VrKeys.BUTTON_Y)
+                assertEquals(VrKeyboard.Layer.TEXT, keyboard.layer)
+                fun navigateTo(code: Int) {
+                    val row = keyboard.currentRows.indexOfFirst { line -> line.any { it.code == code } }
+                    require(row >= 0)
+                    repeat((row - keyboard.row).mod(keyboard.currentRows.size)) { tap(VrKeys.DPAD_DOWN) }
+                    val column = keyboard.currentRows[row].indexOfFirst { it.code == code }
+                    repeat((column - keyboard.column).mod(keyboard.currentRows[row].size)) { tap(VrKeys.DPAD_RIGHT) }
+                }
+                navigateTo(KeyEvent.KEYCODE_SHIFT_LEFT)
                 assertEquals(KeyEvent.KEYCODE_SHIFT_LEFT, keyboard.selected.code)
                 tap(VrKeys.BUTTON_A)
                 assertEquals(VrKeyboard.Mode.ONCE, keyboard.mode(VrKeyboard.Modifier.SHIFT))

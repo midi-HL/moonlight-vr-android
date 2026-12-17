@@ -28,6 +28,7 @@ class VrTheaterRenderer(
     private val capture: VrWindowCapture,
     private val isVideoHost: Boolean,
     private val sourceAspect: () -> Float = VrVideoSurfaceRegistry::videoAspect,
+    private val consumeAutomaticRecenter: () -> Boolean = { VrSession.consumeAutomaticRecenter() },
 ) : CardboardView.Renderer {
     companion object {
         private const val TAG = "VrTheaterRenderer"
@@ -349,7 +350,8 @@ class VrTheaterRenderer(
         if (normSquared.isFinite() && normSquared > 1e-8f) {
             nextHeadQuaternion.copyInto(headQuaternion)
             hasHeadPose = poseStartup.ready
-            if (hasHeadPose && (recenterPending || (basisReadyNow && frameSettings.recenterOnEnter))) recenter()
+            val automaticRecenterReady = hasHeadPose && basisReadyNow && consumeAutomaticRecenter()
+            if (hasHeadPose && (recenterPending || automaticRecenterReady)) recenter()
         }
     }
 

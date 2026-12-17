@@ -291,6 +291,22 @@ class VrInputRouterRegressionTest {
     }
 
     @Test
+    fun heldConfirmDoesNotTypeTwiceAndCloseDoesNotLeakButtonReleases() {
+        val router = VrGamepadRouter().apply { vrEnabled = true; panelOpen = true }
+        assertEquals(VrGamepadRouter.Command.Confirm, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_DOWN, true))
+        assertEquals(VrGamepadRouter.Command.Consumed,
+            router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_DOWN, true, isRepeat = true))
+        assertEquals(VrGamepadRouter.Command.Move(-1), router.onAxis(0f, -1f, 1L))
+        assertEquals(VrGamepadRouter.Command.Adjust(1), router.onHat(1f, 0f))
+        assertEquals(VrGamepadRouter.Command.ClosePanel, router.onKey(VrKeys.BUTTON_B, VrKeys.ACTION_DOWN, true))
+        router.panelOpen = false
+        assertEquals(VrGamepadRouter.Command.Consumed, router.onKey(VrKeys.BUTTON_B, VrKeys.ACTION_UP, true))
+        assertEquals(VrGamepadRouter.Command.Consumed, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_UP, true))
+        assertEquals(VrGamepadRouter.Command.PassThrough, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_DOWN, true))
+        assertEquals(VrGamepadRouter.Command.PassThrough, router.onKey(VrKeys.BUTTON_A, VrKeys.ACTION_UP, true))
+    }
+
+    @Test
     fun horizontalHatNavigatesSettingsAndAdjustsEditingRows() {
         val router = VrGamepadRouter().apply { vrEnabled = true }
         assertTrue(router.onUiNavigation(0f, 0f, -1f, 0f, 1000L))

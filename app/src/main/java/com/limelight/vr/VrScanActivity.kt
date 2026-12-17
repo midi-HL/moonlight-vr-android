@@ -6,9 +6,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Bitmap.Config
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
 import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.Result
@@ -24,14 +28,22 @@ class VrScanActivity : Activity() {
     private lateinit var capture: CaptureManager
     private var error: AlertDialog? = null
     private val filter = Paint(Paint.FILTER_BITMAP_FLAG)
-    private var frame: Bitmap? = null
-    private var lastSample = 0L
+    @Volatile private var frame: Bitmap? = null
+    private var rgbBuffer: Bitmap? = null
+    private var previewTexture: TextureView? = null
+    private val previewPacer = VrScanPreviewPacer(66L)
+    private var lastGrayFallback = 0L
+    @Volatile private var lastColorPreviewMs = 0L
     @Volatile private var generation = 0
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // This Activity is only launched for the VR camera path. The ordinary 2D scanner
+        // continues using JourneyApps' CaptureActivity and the user's normal orientation.
+        if (VrSession.enabled) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         setContentView(ScanR.layout.zxing_capture)
         scanner = findViewById(ScanR.id.zxing_barcode_scanner)
+        previewTexture = findTextureView(scanner)
         capture = object : CaptureManager(this, scanner) {
             override fun displayFrameworkBugMessageAndExit(message: String?) {
                 if (isFinishing || isDestroyed || error?.isShowing == true) return
@@ -49,12 +61,18 @@ class VrScanActivity : Activity() {
             val owner = generation
             object : Decoder(MultiFormatReader()) {
                 override fun decode(source: LuminanceSource): Result? {
-                    if (owner == generation && SystemClock.elapsedRealtime() - lastSample >= 80L) {
-                        lastSample = SystemClock.elapsedRealtime()
+                    val now = SystemClock.elapsedRealtime()
+                    if (owner == generation && previewPacer.shouldCapture(now)) {
+                        runOnUiThread { captureColorPreview(owner) }
+                    }
+                    // Keep the decoded frame as a low-rate fallback for cameras that do not
+                    // expose a TextureView. ZXing itself still decodes its full-rate Y plane.
+                    if (owner == generation && now - lastColorPreviewMs >= 500L && now - lastGrayFallback >= 300L) {
+                        lastGrayFallback = now
                         val w = source.width
                         val h = source.height
                         val y = source.matrix
-                        val downsample = minOf(1f, 720f / maxOf(w, h))
+                        val downsample = minOf(1f, 480f / maxOf(w, h))
                         val outWidth = (w * downsample).toInt().coerceAtLeast(1)
                         val outHeight = (h * downsample).toInt().coerceAtLeast(1)
                         val pixels = IntArray(outWidth * outHeight)
@@ -68,8 +86,11 @@ class VrScanActivity : Activity() {
                         val next = Bitmap.createBitmap(pixels, outWidth, outHeight, Bitmap.Config.ARGB_8888)
                         runOnUiThread {
                             if (owner == generation && !isFinishing && !isDestroyed) {
-                                frame?.recycle()
-                                frame = next
+                                if (SystemClock.elapsedRealtime() - lastColorPreviewMs >= 500L) {
+                                    val previous = frame
+                                    frame = next
+                                    if (previous !== rgbBuffer && previous !== next && previous?.isRecycled == false) previous.recycle()
+                                } else next.recycle()
                             } else next.recycle()
                         }
                     }
@@ -80,6 +101,35 @@ class VrScanActivity : Activity() {
             }
         }
         capture.decode()
+    }
+
+    private fun captureColorPreview(owner: Int) {
+        if (owner != generation || isFinishing || isDestroyed) return
+        val texture = previewTexture?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }
+            ?: findTextureView(scanner)?.also { previewTexture = it }
+            ?: return
+        val scale = minOf(1f, 480f / maxOf(texture.width, texture.height))
+        val width = (texture.width * scale).toInt().coerceAtLeast(1)
+        val height = (texture.height * scale).toInt().coerceAtLeast(1)
+        var bitmap = rgbBuffer
+        if (bitmap == null || bitmap.width != width || bitmap.height != height || bitmap.isRecycled) {
+            bitmap?.takeIf { it !== frame }?.recycle()
+            bitmap = Bitmap.createBitmap(width, height, Config.ARGB_8888)
+            rgbBuffer = bitmap
+        }
+        val captured = runCatching { texture.getBitmap(bitmap) }.getOrNull() ?: return
+        val previous = frame
+        frame = captured
+        lastColorPreviewMs = SystemClock.elapsedRealtime()
+        if (previous !== captured && previous !== rgbBuffer && previous?.isRecycled == false) previous.recycle()
+    }
+
+    private fun findTextureView(root: View): TextureView? {
+        if (root is TextureView) return root
+        if (root is ViewGroup) for (i in 0 until root.childCount) {
+            findTextureView(root.getChildAt(i))?.let { return it }
+        }
+        return null
     }
 
     internal fun drawPreview(canvas: Canvas, area: RectF): Boolean {
@@ -97,10 +147,22 @@ class VrScanActivity : Activity() {
         super.onPause()
         generation++
         capture.onPause()
-        frame?.recycle()
+        frame?.takeIf { it !== rgbBuffer }?.recycle()
         frame = null
+        rgbBuffer?.recycle()
+        rgbBuffer = null
+        previewTexture = null
+        lastColorPreviewMs = 0L
     }
-    override fun onDestroy() { error?.dismiss(); capture.onDestroy(); super.onDestroy() }
+    override fun onDestroy() {
+        error?.dismiss()
+        frame?.takeIf { it !== rgbBuffer && !it.isRecycled }?.recycle()
+        rgbBuffer?.takeIf { !it.isRecycled }?.recycle()
+        frame = null
+        rgbBuffer = null
+        capture.onDestroy()
+        super.onDestroy()
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         capture.onSaveInstanceState(outState)
@@ -111,4 +173,19 @@ class VrScanActivity : Activity() {
     }
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean =
         scanner.onKeyDown(code, event) || super.onKeyDown(code, event)
+}
+
+/** Paces color copies from the camera TextureView without changing ZXing's decode cadence. */
+internal class VrScanPreviewPacer(private val intervalMs: Long) {
+    private var lastCaptureMs = Long.MIN_VALUE
+
+    init { require(intervalMs > 0L) }
+
+    fun shouldCapture(nowMs: Long): Boolean {
+        if (lastCaptureMs == Long.MIN_VALUE || nowMs < lastCaptureMs || nowMs - lastCaptureMs >= intervalMs) {
+            lastCaptureMs = nowMs
+            return true
+        }
+        return false
+    }
 }

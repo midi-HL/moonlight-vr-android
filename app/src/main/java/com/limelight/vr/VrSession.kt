@@ -41,6 +41,32 @@ internal fun VrGamepadRouter.cancelStreamMenuHold(cancelTimer: () -> Unit) {
 }
 
 /**
+ * Arms the saved "recenter when entering VR" behavior once per enabled session.
+ *
+ * A new Activity can create another Cardboard renderer while the user remains in VR.
+ * Those renderer starts are presentation handoffs, not new VR entries, so they must
+ * not move the user's forward direction.
+ */
+internal class VrAutoRecenterEpoch {
+    private var sessionEnabled = false
+    private var pending = false
+
+    @Synchronized
+    fun updateSession(enabled: Boolean, recenterOnEnter: Boolean) {
+        if (sessionEnabled == enabled) return
+        sessionEnabled = enabled
+        pending = enabled && recenterOnEnter
+    }
+
+    @Synchronized
+    fun consume(): Boolean {
+        if (!pending) return false
+        pending = false
+        return true
+    }
+}
+
+/**
  * Application-wide VR state. Registered once from [com.limelight.LimelightApplication].
  *
  * Each active window contributes a scene model to one renderer. Page navigation
@@ -52,6 +78,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     @Volatile private var app: Application? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val router = VrGamepadRouter()
+    private val automaticRecenter = VrAutoRecenterEpoch()
     private val menuShiftShortcut = VrMenuShiftShortcut()
     private val homeDock = VrHomeDockRouter()
     private val pageOwnedKeyUps = mutableMapOf<Pair<Int, Int>, Long>()
@@ -163,6 +190,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     private fun applySettings(clean: VrSettings) {
         if (clean == settings) return
         val wasEnabled = enabled
+        automaticRecenter.updateSession(clean.enabled, clean.recenterOnEnter)
         settings = clean
         enabled = clean.enabled
         activeHost?.theaterView()?.setSingleEyeTestMode(clean.singleEyeTestMode)
@@ -207,6 +235,9 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     fun resetViewer(context: Context) {
         updateSettings(context, settings.copy(viewer = VrViewerProfile.V2))
     }
+
+    /** Consumed by the first stable tracker basis after VR is enabled, never by Activity handoffs. */
+    internal fun consumeAutomaticRecenter(): Boolean = automaticRecenter.consume()
 
     fun toggle(context: Context) = setEnabled(context, !enabled)
 
@@ -348,11 +379,9 @@ object VrSession : Application.ActivityLifecycleCallbacks {
                 return true
             }
         }
-        if (enabled && (!isControllerKey || menuShiftShortcut.ownsMenu(event.deviceId) ||
-                event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) || event.keyCode == VrKeys.SHIFT_LEFT ||
-                event.keyCode == VrKeys.SHIFT_RIGHT || (event.keyCode == VrKeys.MENU &&
-                    (event.metaState and VrKeys.META_SHIFT_ON != 0 || menuShiftShortcut.isShiftHeld(event.deviceId)))) &&
-            (event.keyCode == VrKeys.MENU || event.keyCode == VrKeys.SHIFT_LEFT ||
+        // Reserve MENU before the controller router can forward KEYCODE_MENU as Start or let
+        // Android open its application chooser. Physical BUTTON_START remains a separate key.
+        if (enabled && (event.keyCode == VrKeys.MENU || event.keyCode == VrKeys.SHIFT_LEFT ||
                 event.keyCode == VrKeys.SHIFT_RIGHT)) {
             when (menuShiftShortcut.onKey(
                 event.keyCode,
@@ -370,8 +399,23 @@ object VrSession : Application.ActivityLifecycleCallbacks {
                     cancelShiftHold(reset = false)
                     return event.keyCode == VrKeys.MENU
                 }
+                VrMenuShiftShortcut.Command.TOGGLE_KEYBOARD -> {
+                    cancelShiftHold(reset = false)
+                    toggleStreamKeyboard()
+                    // Keep a physical Shift release paired with the down event forwarded to Moonlight.
+                    return event.keyCode == VrKeys.MENU
+                }
                 VrMenuShiftShortcut.Command.CONSUMED -> return true
                 VrMenuShiftShortcut.Command.PASS_THROUGH -> Unit
+            }
+        }
+        if (panelOpen && isControllerKey && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (event.keyCode == VrKeys.BUTTON_X || event.keyCode == VrKeys.BUTTON_Y) && streamTools?.tool == VrTool.KEYBOARD) {
+            if (streamTools?.onKeyboardFaceButton(event.keyCode) == true) {
+                val command = router.onKey(event.keyCode, event.action, isControllerKey, event.deviceId,
+                    isRepeat = false, captureUiMenuKeys = captureUiMenuKeys, downTime = event.downTime)
+                onWindowDirty?.invoke()
+                return handle(command)
             }
         }
         val command = if (event.keyCode == VrKeys.BACK) {
@@ -406,6 +450,21 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         }
         shiftHold = runnable
         mainHandler.postDelayed(runnable, VrKeys.MENU_LONG_PRESS_MS)
+    }
+
+    /** A short MENU+Shift chord toggles the typing surface. Holding it still opens stream settings. */
+    private fun toggleStreamKeyboard() {
+        val game = activeActivity as? Game ?: return
+        if (!enabled || !game.connected || game.isFinishing || game.isDestroyed) return
+        if (panelOpen && panelState.tool == VrTool.KEYBOARD) {
+            setPanelOpen(false)
+            return
+        }
+        if (!panelOpen) setPanelOpen(true)
+        val tools = streamTools ?: return
+        tools.openKeyboard()
+        panelState = PanelState(true, panelState.generation + 1L, VrTool.KEYBOARD)
+        onWindowDirty?.invoke()
     }
 
     fun onBackInvoked(): Boolean {

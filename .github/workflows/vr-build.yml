@@ -367,10 +367,13 @@ jobs:
           timeout 90 adb install -t tests/*.apk
           adb_limited shell pm grant "$package" android.permission.CAMERA
           passed=1
-          for suite in VrPageSceneRuntimeTest VrWebPageProjectionTest VrMonoStreamTest VrSingleEyeJourneyTest; do
+          for suite in VrPageSceneRuntimeTest VrStreamToolsRuntimeTest VrStreamPageRuntimeTest VrPoseStartupRuntimeTest#pendingManualCenterConsumesTheAutomaticEpochAtTheSameStablePose VrWebPageProjectionTest VrMonoStreamTest VrSingleEyeJourneyTest; do
             echo "Running $suite"
             count=1
             if [[ "$suite" == VrPageSceneRuntimeTest ]]; then count=4; fi
+            if [[ "$suite" == VrStreamToolsRuntimeTest ]]; then count=3; fi
+            if [[ "$suite" == VrStreamPageRuntimeTest ]]; then count=2; fi
+            if [[ "$suite" == *"#"* ]]; then count=1; fi
             if ! timeout --kill-after=5s 150s adb shell am instrument -w -r -e class "com.limelight.vr.$suite" \
                 "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "evidence/$suite.txt" ||
                 ! grep -Eq "OK \($count tests?\)" "evidence/$suite.txt"; then

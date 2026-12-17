@@ -1,5 +1,19 @@
 # 当前任务状态
 
+## ACTIVE · 2026-12-18 辰星 23:07 真机反馈修复
+
+完整原文 `../feedback-vr-20261217-2307-verbatim.txt` 已从头读完。当前分支 `vr/reset-20261216`，基线 `a938c7546fd80399a55ceff4c8764b075a10d555`。截至本条，改动尚未提交、推送、经 Actions 验证或交付。辰星电脑关机，不连接、不拉起远程桌面或笔记本会话。容器本机没有已连接 ADB 设备。仅有的 Windows 共享模拟器不操作，继续使用带锁的 GitHub Actions headless AVD。
+
+本轮已修改 VR 自动回中按启用周期只消费一次、扫码页锁横屏且不因方向变更重建、从 ZXing TextureView 节流取 480px RGB 预览并保留低频灰度兜底；串流键盘改成文本/符号/完整 PC 三层，MENU+Shift 短按切换键盘、长按仍打开设置，并把手柄 X/Y 实际接入层切换。设置编辑器使用 10 列 QWERTY/符号页和 4×4 数字页，焦点键 ID 去重、输入预览、彩色 A/X/Y/B 提示。页面和弹窗内容裁切到同一圆角安全面板。
+
+新增布局、层切换、回中与扫码节流测试，圆角像素检查和单眼编辑器符号页截图。主审查中发现并修正了四项问题：符号层启用 Shift 时标签曾显示底层数字，现保持与实际输出字符一致；手动回中已排队时会短路自动 epoch 消费，现于首个稳定姿态时仍消费一次性标记；手柄 `KEYCODE_MENU` 初始事件曾绕过 Shift 快捷键，现 VR 时先截获菜单键并补无窗口组合键仪器回归；X/Y 接线误把设备/按键配对键当整数，现改用 `event.keyCode`。另移除了 VrStreamToolsTest 的重复测试定义。独立分区复审又发现 TEXT 层逗号/句点及符号层多项按键的 Shift 标注不全，以及符号页星号用宿主未映射的 KEYCODE_STAR；现改为正确 US 键盘 Shift 映射、星号使用 Shift+8，并扩展宿主映射回归覆盖三层键盘。扫码页 manifest/运行横屏与配置变化标记已加到单眼测试断言，符号页返回文本层也加截图内容断言，圆角测试现检查四角。Actions 将新增执行 `VrStreamToolsRuntimeTest`、`VrStreamPageRuntimeTest` 与 `VrPoseStartupRuntimeTest#pendingManualCenterConsumesTheAutomaticEpochAtTheSameStablePose`。截至本条，主审查与 GPT‑6.3 Astra 分区只读复审完成，发现的问题均已修并补回归。XML/YAML 解析和 git diff --check 通过，仍未跑 Gradle/JVM/lint 或设备测试。下一步复查最新完整 diff，再提交并推送 `vr-target/vr/reset-20261216`，核验匹配 SHA 的完整 CI 和单眼截图。之后按原流程执行全工程独立审查、修复回归、最终构建、发布和 Telegram 交付。先前预览版结果不作为本轮测试证据。原始视频未在当前工作区找到，真实头显、物理扫码、蓝牙手柄与 Sunshine 实串流仍待辰星后续验收。
+
+## 2026-12-17 VR 重制预览版已交付，等待验收
+
+[12.15.0-vr.20261216](https://github.com/midi-HL/moonlight-vr-android/releases/tag/vr-review-20261216-a938c7546fd8) 使用 `a938c7546fd80399a55ceff4c8764b075a10d555`。[Actions 50044783867](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50044783867) 两项任务成功，含 WebView 回归。JVM 1,750 通过、1 跳过，VR 182 全过，原生 3 全过，Android 7 项仪器全过。已检查 16 张单眼图。lint 0 错误，无新增警告。
+
+实际标签和发布目标均匹配，5 个附件已回下载核验。对比文档、拼图和 APK 已取得 Telegram 回执。证据见外层 `deliveries/Moonlight VR 12.15.0-vr.20261216/delivery-state.json` 和 `RESULT.md`。旧 CI 与 APK 均未删除，等待确认。无需重跑、重发或安装。下次按验收反馈检查真实头显、相机、手柄、Sunshine 配对和串流内快捷键。下文为历史状态。
+
 ## 2026-12-17 WebView 兼容性回归
 
 374b4308 的 Actions 50038722526 构建成功，Android 7 项中 6 项通过。两种视频比例四角检查、手柄精确码率和扫码检查通过。已取回并按 GitHub 摘要校验 mono-50038722526。WebView 日志明确显示旧 Chromium 拒绝 :not(a[href])，导致提取整页失败。改用简单选择器后单独跳过链接，测试含按钮角色的链接仍须唯一。下一步核对修复提交的自动运行和完整证据，禁止重跑旧 SHA、重发旧版。

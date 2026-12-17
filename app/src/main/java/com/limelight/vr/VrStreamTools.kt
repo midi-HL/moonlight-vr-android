@@ -15,6 +15,15 @@ internal class VrStreamTools {
         tool = VrTool.SETTINGS
     }
 
+    fun openKeyboard() {
+        keyboard = VrKeyboard()
+        dockAction = VrDockAction.KEYBOARD
+        tool = VrTool.KEYBOARD
+    }
+
+    fun onKeyboardFaceButton(buttonCode: Int): Boolean =
+        keyboard?.takeIf { tool == VrTool.KEYBOARD }?.onFaceButton(buttonCode) == true
+
     fun move(dx: Int, dy: Int) {
         when (tool) {
             VrTool.DOCK -> {
@@ -42,8 +51,7 @@ internal class VrStreamTools {
                 return true
             }
             VrDockAction.KEYBOARD -> {
-                keyboard = VrKeyboard()
-                tool = VrTool.KEYBOARD
+                openKeyboard()
             }
             VrDockAction.SETTINGS -> tool = VrTool.SETTINGS
         }

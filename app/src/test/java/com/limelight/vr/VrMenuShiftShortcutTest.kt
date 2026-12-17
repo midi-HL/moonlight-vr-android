@@ -31,6 +31,37 @@ class VrMenuShiftShortcutTest {
         assertFalse(shortcut.isArmed())
     }
 
+    @Test fun shortMenuShiftTapTogglesKeyboardAndLongHoldRemainsSettingsOnly() {
+        val shortTap = VrMenuShiftShortcut()
+        shortTap.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 12, false, false)
+        assertEquals(VrMenuShiftShortcut.Command.ARM,
+            shortTap.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_DOWN, 12, false, false))
+        assertFalse(shortTap.onHoldElapsed())
+        assertEquals(VrMenuShiftShortcut.Command.TOGGLE_KEYBOARD,
+            shortTap.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_UP, 12, false, false))
+        assertEquals(VrMenuShiftShortcut.Command.CONSUMED,
+            shortTap.onKey(VrKeys.MENU, VrKeys.ACTION_UP, 12, false, false))
+
+        val longHold = VrMenuShiftShortcut()
+        longHold.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 13, false, false)
+        longHold.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_DOWN, 13, false, false)
+        assertTrue(longHold.onHoldElapsed())
+        assertEquals(VrMenuShiftShortcut.Command.CANCEL,
+            longHold.onKey(VrKeys.MENU, VrKeys.ACTION_UP, 13, false, false))
+    }
+
+    @Test fun shortChordAlsoWorksWhenMenuIsReleasedBeforeShift() {
+        val shortcut = VrMenuShiftShortcut()
+        shortcut.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_DOWN, 14, false, false)
+        assertEquals(VrMenuShiftShortcut.Command.ARM,
+            shortcut.onKey(VrKeys.MENU, VrKeys.ACTION_DOWN, 14, false, false))
+        assertEquals(VrMenuShiftShortcut.Command.TOGGLE_KEYBOARD,
+            shortcut.onKey(VrKeys.MENU, VrKeys.ACTION_UP, 14, false, false))
+        assertEquals(VrMenuShiftShortcut.Command.PASS_THROUGH,
+            shortcut.onKey(VrKeys.SHIFT_LEFT, VrKeys.ACTION_UP, 14, false, false))
+        assertFalse(shortcut.isArmed())
+    }
+
     @Test
     fun shiftMetaOnMenuDownArmsAndShiftReleaseCancels() {
         val shortcut = VrMenuShiftShortcut()

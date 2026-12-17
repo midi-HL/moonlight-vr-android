@@ -41,6 +41,7 @@ class VrWindowCapture internal constructor(
     private var lastPanelGeneration = -1L
     private var lastPanelStreamDock: Boolean? = null
     private var lastPanelDockSelection: VrDockAction? = null
+    private var lastKeyboardLayer: VrKeyboard.Layer? = null
     private var lastDockFocus = -1
     private var reportedDrawFailure = false
 
@@ -213,9 +214,11 @@ class VrWindowCapture internal constructor(
             else -> VrToolGeometry.HEIGHT_PX
         }
         val dockSelection = VrSession.streamTools?.dockAction
+        val keyboardLayer = VrSession.streamTools?.keyboard?.layer
         if (dockFocus == lastDockFocus && height == lastPanelHeight && settings == lastPanelSettings && index == lastPanelIndex &&
             editing == lastPanelEditing && state.generation == lastPanelGeneration &&
-            staticStreamDock == lastPanelStreamDock && dockSelection == lastPanelDockSelection) return
+            staticStreamDock == lastPanelStreamDock && dockSelection == lastPanelDockSelection &&
+            keyboardLayer == lastKeyboardLayer) return
         val bitmap = panelFrames.obtain(width, height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, PorterDuff.Mode.CLEAR)
@@ -238,6 +241,7 @@ class VrWindowCapture internal constructor(
         lastPanelGeneration = state.generation
         lastPanelStreamDock = staticStreamDock
         lastPanelDockSelection = dockSelection
+        lastKeyboardLayer = keyboardLayer
     }
 
     // Each bitmap is owned by just one thread. GL returns it after the upload.

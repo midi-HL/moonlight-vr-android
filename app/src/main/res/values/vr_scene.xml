@@ -27,4 +27,10 @@
     <string name="vr_scene_pages">LB / RB   Page</string>
     <string name="vr_scene_change">← →   Adjust</string>
     <string name="vr_scene_input">A  Insert     X  Delete     Y  Done     B  Cancel</string>
+    <string name="vr_scene_keyboard">Keyboard</string>
+    <string name="vr_scene_keyboard_preview">Text preview</string>
+    <string name="vr_scene_keyboard_type">Type</string>
+    <string name="vr_scene_keyboard_delete">Delete</string>
+    <string name="vr_scene_keyboard_done">Done</string>
+    <string name="vr_scene_keyboard_back">Back</string>
 </resources>

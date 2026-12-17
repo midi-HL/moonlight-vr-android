@@ -22,6 +22,10 @@
     <string name="vr_tool_center">置中</string>
     <string name="vr_tool_close">關閉</string>
     <string name="vr_tool_hint">方向鍵 / 搖桿移動    A 輸入    B 關閉</string>
+    <string name="vr_tool_keyboard_text_layer">文字</string>
+    <string name="vr_tool_keyboard_symbols_layer">符號</string>
+    <string name="vr_tool_keyboard_pc_layer">電腦按鍵</string>
+    <string name="vr_tool_button_select">選擇</string>
     <string name="vr_tool_environment">VR 背景環境</string>
     <string name="vr_tool_style">背景樣式</string>
     <string name="vr_tool_dusk">黃昏</string>

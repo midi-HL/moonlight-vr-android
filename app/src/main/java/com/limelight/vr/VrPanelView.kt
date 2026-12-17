@@ -189,40 +189,91 @@ class VrPanelView(context: Context) : View(context) {
     }
 
     internal fun drawKeyboard(canvas: Canvas, keys: VrKeyboard) {
-        toolBackground(canvas, keys = true)
-        line(canvas, context.getString(R.string.vr_tool_keyboard), 32f, 56f, 490f, 39f, primaryText, true)
-        right(canvas, context.getString(R.string.vr_tool_hint), 1464f, 54f, 32f, secondary)
-        VrKeyboard.rows.forEachIndexed { row, buttons ->
-            val edges = VrKeyboard.boundaries[row]
-            val top = 78f + row * 84f
+        toolBackground(canvas)
+        line(canvas, context.getString(R.string.vr_tool_keyboard), 56f, 58f, 530f, 40f, primaryText, true)
+        val layerLabel = when (keys.layer) {
+            VrKeyboard.Layer.TEXT -> context.getString(R.string.vr_tool_keyboard_text_layer)
+            VrKeyboard.Layer.SYMBOLS -> context.getString(R.string.vr_tool_keyboard_symbols_layer)
+            VrKeyboard.Layer.PC -> context.getString(R.string.vr_tool_keyboard_pc_layer)
+        }
+        line(canvas, layerLabel, 600f, 58f, 490f, 31f, accent, true)
+        val selectedLabel = if (keys.selected.code == VrKeyboard.CLOSE)
+            context.getString(R.string.vr_tool_close) else keys.label(keys.selected)
+        round(canvas, 1354f, 21f, 1464f, 92f, 20f, focusFill)
+        centered(canvas, selectedLabel, 1409f, 56f, 88f, 39f, primaryText)
+
+        val desktop = keys.currentRows.size > 5
+        val keyTop = if (desktop) 126f else 96f
+        val rowStep = if (desktop) 66f else 84f
+        val keyHeight = if (desktop) 56f else 68f
+        val rowLeft = 44f
+        val rowWidth = 1412f
+        keys.currentRows.forEachIndexed { row, buttons ->
+            val edges = keys.currentBoundaries[row]
+            val top = keyTop + row * rowStep
             buttons.forEachIndexed { column, key ->
-                val left = 29f + 1450f * edges[column]
-                val right = 21f + 1450f * edges[column + 1]
+                val left = rowLeft + rowWidth * edges[column] + 4f
+                val right = rowLeft + rowWidth * edges[column + 1] - 4f
+                if (right - left < 18f) return@forEachIndexed
                 val focused = row == keys.row && column == keys.column
-                val label = if (key.code == VrKeyboard.CLOSE) context.getString(R.string.vr_tool_close)
-                    else keys.label(key)
+                val label = when (key.kind) {
+                    VrKeyboard.Kind.CLOSE -> context.getString(R.string.vr_tool_close)
+                    VrKeyboard.Kind.SPACE -> "space"
+                    else -> keys.label(key)
+                }
                 val mode = keys.mode(key.modifier)
                 val fill = when {
                     mode == VrKeyboard.Mode.ONCE -> Color.rgb(37, 100, 168)
                     mode == VrKeyboard.Mode.LOCKED -> Color.rgb(255, 166, 72)
                     focused -> keyFocus
-                    label.length > 1 -> Color.rgb(34, 36, 42)
-                    else -> Color.rgb(51, 53, 58)
+                    key.kind == VrKeyboard.Kind.ENTER -> Color.rgb(32, 77, 71)
+                    key.kind == VrKeyboard.Kind.DELETE || key.kind == VrKeyboard.Kind.CLOSE -> Color.rgb(73, 43, 55)
+                    key.kind == VrKeyboard.Kind.LAYER -> Color.rgb(28, 66, 72)
+                    key.kind == VrKeyboard.Kind.SPACE -> Color.rgb(36, 56, 68)
+                    key.kind == VrKeyboard.Kind.MODIFIER -> Color.rgb(43, 54, 72)
+                    else -> Color.rgb(42, 54, 68)
                 }
-                round(canvas, left, top, right, top + 75f, 12f, fill)
+                val radius = if (key.kind == VrKeyboard.Kind.SPACE) 19f else 15f
+                round(canvas, left, top, right, top + keyHeight, radius, fill)
+                border.color = if (focused) accent else Color.argb(100, 176, 201, 220)
+                border.strokeWidth = if (focused) 1.8f else 1f
+                canvas.drawRoundRect(left, top, right, top + keyHeight, radius, radius, border)
                 if (focused) {
                     focusStroke.color = pink
-                    canvas.drawRoundRect(left, top, right, top + 75f, 12f, 12f, focusStroke)
+                    focusStroke.strokeWidth = 5f
+                    canvas.drawRoundRect(left, top, right, top + keyHeight, radius, radius, focusStroke)
                 }
                 val color = when {
                     mode == VrKeyboard.Mode.LOCKED -> surfaceBottom
-                    key.code == VrKeyboard.CLOSE -> pink
+                    key.kind == VrKeyboard.Kind.DELETE || key.kind == VrKeyboard.Kind.CLOSE -> Color.rgb(255, 194, 207)
+                    key.kind == VrKeyboard.Kind.LAYER || key.kind == VrKeyboard.Kind.ENTER -> accent
                     else -> Color.WHITE
                 }
-                centered(canvas, label, (left + right) / 2, top + 37f, right - left - 12f,
-                    if (label.length == 1) 46f else 36f, color)
+                val font = when {
+                    label.length == 1 -> 42f
+                    key.kind == VrKeyboard.Kind.SPACE -> 26f
+                    label.length > 5 -> 25f
+                    label.length > 3 -> 28f
+                    else -> 32f
+                }
+                centered(canvas, label, (left + right) / 2, top + keyHeight / 2f, right - left - 12f, font, color)
             }
         }
+        drawFaceHint(canvas, 126f, "A", context.getString(R.string.vr_tool_button_select), Color.rgb(34, 179, 112))
+        drawFaceHint(canvas, 423f, "B", context.getString(R.string.vr_tool_close), Color.rgb(223, 72, 83))
+        val xTarget = if (keys.layer == VrKeyboard.Layer.SYMBOLS) R.string.vr_tool_keyboard_text_layer
+            else R.string.vr_tool_keyboard_symbols_layer
+        val yTarget = if (keys.layer == VrKeyboard.Layer.PC) R.string.vr_tool_keyboard_text_layer
+            else R.string.vr_tool_keyboard_pc_layer
+        drawFaceHint(canvas, 735f, "X", context.getString(xTarget), Color.rgb(57, 128, 224))
+        drawFaceHint(canvas, 1087f, "Y", context.getString(yTarget), Color.rgb(227, 177, 48))
+    }
+
+    private fun drawFaceHint(canvas: Canvas, x: Float, button: String, label: String, color: Int) {
+        shape.color = color
+        canvas.drawCircle(x + 14f, 548f, 15f, shape)
+        centered(canvas, button, x + 14f, 548f, 27f, 18f, Color.WHITE)
+        line(canvas, label, x + 39f, 556f, 160f, 24f, secondary, true)
     }
 
     internal fun drawStreamSettings(canvas: Canvas, settings: VrSettings, index: Int, editing: Boolean) {

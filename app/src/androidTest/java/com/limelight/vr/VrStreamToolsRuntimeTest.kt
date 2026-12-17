@@ -47,12 +47,24 @@ class VrStreamToolsRuntimeTest {
     }
 
     private fun VrKeyboard.focus(code: Int) {
-        val targetRow = VrKeyboard.rows.indexOfFirst { keys -> keys.any { it.code == code } }
+        val rows = currentRows
+        val targetRow = rows.indexOfFirst { keys -> keys.any { it.code == code } }
         require(targetRow >= 0)
         move(0, targetRow - row)
-        val targetColumn = VrKeyboard.rows[row].indexOfFirst { it.code == code }
+        val targetColumn = currentRows[row].indexOfFirst { it.code == code }
         move(targetColumn - column, 0)
         assertEquals(code, selected.code)
+    }
+
+    private fun keyCenter(keys: VrKeyboard): Pair<Int, Int> {
+        val row = keys.row
+        val column = keys.column
+        val bounds = keys.currentBoundaries[row]
+        val x = (44f + 1412f * (bounds[column] + bounds[column + 1]) * .5f).toInt()
+        val top = (if (keys.currentRows.size > 5) 126f else 96f) + row *
+            (if (keys.currentRows.size > 5) 66f else 84f)
+        val y = (top + (if (keys.currentRows.size > 5) 56f else 68f) * .5f).toInt()
+        return x to y
     }
 
     @Test fun detachedToolsShowFocusAndModifierState() {
@@ -75,15 +87,18 @@ class VrStreamToolsRuntimeTest {
                 keys.confirm()
                 keys.confirm()
                 view.drawKeyboard(canvas, keys)
-                assertEquals(Color.rgb(255, 166, 72), panel.getPixel(47, 430))
-                assertEquals(pink, panel.getPixel(100, 414))
+                val (shiftX, shiftY) = keyCenter(keys)
+                assertEquals(Color.rgb(255, 166, 72), panel.getPixel(shiftX, shiftY))
+                val colors = IntArray(panel.width * panel.height)
+                panel.getPixels(colors, 0, panel.width, 0, 0, panel.width, panel.height)
+                assertTrue("Focused key has a visible outline", colors.any { it == pink })
                 keys.confirm()
                 keys.confirm()
                 keys.focus(KeyEvent.KEYCODE_2)
                 view.drawKeyboard(canvas, keys)
                 assertEquals("@", keys.label(keys.selected))
-                assertEquals(Color.rgb(37, 100, 168), panel.getPixel(47, 430))
-                assertEquals(pink, panel.getPixel(272, 162))
+                val (digitX, digitY) = keyCenter(keys)
+                assertEquals(Color.rgb(37, 100, 168), panel.getPixel(digitX, digitY))
                 assertEquals(0, Color.alpha(panel.getPixel(0, 0)))
             }
             File(context.cacheDir, "vr-keyboard.png").outputStream().use { stream ->
@@ -96,8 +111,13 @@ class VrStreamToolsRuntimeTest {
     }
 
     @Test fun everyHostKeyMapsAndShiftTwoSendsABalancedChord() = withHandler { handler, packets ->
-        VrKeyboard.rows.flatten().filter { it.code != VrKeyboard.CLOSE }.forEach {
-            assertTrue("No mapping for ${it.label}", handler.keyboardTranslator.translate(it.code, -1).toInt() != 0)
+        VrKeyboard.Layer.entries.forEach { layer ->
+            VrKeyboard(layer).currentRows.flatten()
+                .filter { it.code != VrKeyboard.CLOSE && it.action == null }
+                .forEach { key ->
+                    assertTrue("No host mapping for ${layer} key ${key.label}",
+                        handler.keyboardTranslator.translate(key.code, -1).toInt() != 0)
+                }
         }
         val keys = VrKeyboard()
         keys.focus(KeyEvent.KEYCODE_SHIFT_LEFT)

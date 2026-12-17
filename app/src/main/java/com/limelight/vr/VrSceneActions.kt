@@ -14,6 +14,47 @@ import com.limelight.preferences.StreamSettings
 /** Registered by model-backed dialogs before they become interactive. Lives as long as the decor. */
 internal class VrSheet(val content: () -> VrScenePage)
 
+/** Stable, row-aware keys for the app's controller-driven text editor. */
+internal object VrSceneKeyboardLayout {
+    enum class Action { SHIFT, SYMBOLS, TEXT, SPACE, DELETE, CLEAR, DONE, EMPTY }
+    data class Key(val id: String, val label: String, val insert: String = "", val action: Action? = null)
+
+    private fun characters(row: String, value: String, shifted: Boolean) = value.mapIndexed { index, char ->
+        val output = if (shifted) char.uppercase() else char.toString()
+        Key("char-$row-$index", output, output)
+    }
+
+    fun textRows(shifted: Boolean, symbolsPage: Boolean): List<List<Key>> = if (!symbolsPage) listOf(
+        characters("digits", "1234567890", shifted),
+        characters("qwerty", "qwertyuiop", shifted),
+        characters("home", "asdfghjkl", shifted) + Key("action-delete", "⌫", action = Action.DELETE),
+        listOf(Key("action-shift", "⇧", action = Action.SHIFT)) + characters("bottom", "zxcvbnm", shifted) +
+            listOf(Key("action-space", "Space", action = Action.SPACE), Key("action-symbols", "?123", action = Action.SYMBOLS)),
+    ) else listOf(
+        characters("symbol-top", "!@#$%^&*()", shifted),
+        characters("symbol-middle", "-_+=[]{}\\/", shifted),
+        characters("symbol-bottom", "~.:;\"'<>?`", shifted),
+        listOf(Key("action-text", "ABC", action = Action.TEXT), Key("symbol-period", ".", "."),
+            Key("symbol-comma", ",", ","), Key("action-space", "Space", action = Action.SPACE),
+            Key("symbol-at", "@", "@"), Key("symbol-slash", "/", "/"), Key("symbol-minus", "-", "-"),
+            Key("action-delete", "⌫", action = Action.DELETE), Key("action-done", "Done", action = Action.DONE),
+            Key("symbol-equals", "=", "=")),
+    )
+
+    fun numericRows(allowDecimal: Boolean, allowSigned: Boolean): List<List<Key>> {
+        val decimal = if (allowDecimal) Key("number-decimal", ".", ".") else Key("empty-decimal", "", action = Action.EMPTY)
+        val signed = if (allowSigned) Key("number-sign", "−", "-") else Key("empty-sign", "", action = Action.EMPTY)
+        return listOf(
+            listOf(Key("number-1", "1", "1"), Key("number-2", "2", "2"), Key("number-3", "3", "3"),
+                Key("action-delete", "⌫", action = Action.DELETE)),
+            listOf(Key("number-4", "4", "4"), Key("number-5", "5", "5"), Key("number-6", "6", "6"), decimal),
+            listOf(Key("number-7", "7", "7"), Key("number-8", "8", "8"), Key("number-9", "9", "9"), signed),
+            listOf(Key("action-clear", "Clear", action = Action.CLEAR), Key("number-0", "0", "0"),
+                Key("action-done", "Done", action = Action.DONE), Key("empty", "", action = Action.EMPTY)),
+        )
+    }
+}
+
 internal class VrSceneActions(
     private val activity: Activity,
     val dock: VrHomeDockRouter = VrHomeDockRouter(),
@@ -23,16 +64,53 @@ internal class VrSceneActions(
     private class Editor(val owner: View, val field: EditText?, val input: VrTextInput?) {
         var value = input?.initial ?: field?.text?.toString().orEmpty()
         private val type = field?.inputType ?: 0
-        private val numeric = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_NUMBER
+        val numeric = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_NUMBER
+        private val allowDecimal = type and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0
+        private val allowSigned = type and InputType.TYPE_NUMBER_FLAG_SIGNED != 0
+        var shifted = false
+            private set
+        var symbolsPage = false
+            private set
         val symbols = if (numeric) buildString {
             append("1234567890")
-            if (type and InputType.TYPE_NUMBER_FLAG_DECIMAL != 0) append('.')
-            if (type and InputType.TYPE_NUMBER_FLAG_SIGNED != 0) append('-')
+            if (allowDecimal) append('.')
+            if (allowSigned) append('-')
         } else ("1234567890.:abcdefghijklmnopqrstuvwxyz-_" + (' '..'~').joinToString(""))
             .toList().distinct().joinToString("")
 
+        val keyboardRows: List<List<VrSceneKeyboardLayout.Key>> get() =
+            if (numeric) VrSceneKeyboardLayout.numericRows(allowDecimal, allowSigned)
+            else VrSceneKeyboardLayout.textRows(shifted, symbolsPage)
+
+        /** Returns true when the key accepts the edit and should leave text-entry mode. */
+        fun press(key: VrSceneKeyboardLayout.Key): Boolean {
+            when (key.action) {
+                VrSceneKeyboardLayout.Action.SHIFT -> shifted = !shifted
+                VrSceneKeyboardLayout.Action.SYMBOLS -> symbolsPage = true
+                VrSceneKeyboardLayout.Action.TEXT -> symbolsPage = false
+                VrSceneKeyboardLayout.Action.SPACE -> if (!numeric) value += " "
+                VrSceneKeyboardLayout.Action.DELETE -> delete()
+                VrSceneKeyboardLayout.Action.CLEAR -> value = ""
+                VrSceneKeyboardLayout.Action.DONE -> { save(); return true }
+                VrSceneKeyboardLayout.Action.EMPTY -> Unit
+                null -> if (key.insert.isNotEmpty()) {
+                    if (!numeric) value += key.insert
+                    else when {
+                        key.insert == "." && allowDecimal && '.' !in value -> value += if (value.isEmpty()) "0." else "."
+                        key.insert == "-" && allowSigned -> value = if (value.startsWith('-')) value.drop(1) else "-$value"
+                        key.insert.all { it in '0'..'9' } -> value += key.insert
+                    }
+                }
+            }
+            return false
+        }
+
         fun delete() {
             if (value.isNotEmpty()) value = value.substring(0, value.offsetByCodePoints(value.length, -1))
+        }
+
+        fun save() {
+            input?.save?.invoke(value) ?: field?.setText(value)
         }
 
         fun type(event: android.view.KeyEvent): Boolean {
@@ -43,7 +121,12 @@ internal class VrSceneActions(
             if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
             val code = event.unicodeChar
             if (!Character.isValidCodePoint(code) || Character.isISOControl(code)) return false
-            if (!numeric || code.toChar() in symbols) value += String(Character.toChars(code))
+            if (!numeric) value += String(Character.toChars(code))
+            else when (code.toChar()) {
+                in '0'..'9' -> value += code.toChar()
+                '.' -> if (allowDecimal && '.' !in value) value += if (value.isEmpty()) "0." else "."
+                '-' -> if (allowSigned) value = if (value.startsWith('-')) value.drop(1) else "-$value"
+            }
             return true
         }
     }
@@ -52,10 +135,17 @@ internal class VrSceneActions(
         val edit = editor
         if (edit != null && edit.owner === root && edit.field?.isAttachedToWindow != false) {
             val hidden = edit.input?.password == true || edit.field?.transformationMethod is android.text.method.PasswordTransformationMethod
-            return VrScenePage("edit-" + edit.symbols.length, (if (hidden) "•".repeat(edit.value.length) else edit.value) + "│",
-                edit.symbols.mapIndexed { i, ch -> VrSceneCard("key$i", if (ch == ' ') "␣" else ch.toString()) {
-                    edit.value += ch
-                } }, edit.field?.hint?.toString().orEmpty(), grid = true, input = true)
+            val cards = edit.keyboardRows.flatten().map { key ->
+                val display = if (hidden && key.insert.isNotEmpty()) "•" else key.label
+                VrSceneCard("ime-${key.id}", display, enabled = key.action != VrSceneKeyboardLayout.Action.EMPTY) {
+                    if (edit.press(key)) editor = null
+                }
+            }
+            return VrScenePage("edit-" + edit.symbols.length, activity.getString(R.string.vr_scene_keyboard),
+                cards, edit.field?.hint?.toString().orEmpty(), grid = true, input = true,
+                initial = if (edit.numeric) 0 else 20, keyboardColumns = if (edit.numeric) 4 else 10,
+                keyboardRows = edit.keyboardRows.size,
+                inputPreview = if (hidden) "•".repeat(edit.value.length) + "│" else edit.value + "│")
         }
         editor = null
         if (modal) (root.getTag(R.id.vr_sheet_model) as? VrSheet)?.let { return it.content() }
@@ -174,7 +264,7 @@ internal class VrSceneActions(
             if (repeat) return true
             if (key == VrKeys.BUTTON_X) edit.delete()
             else {
-                if (!cancel) edit.input?.save?.invoke(edit.value) ?: edit.field?.setText(edit.value)
+                if (!cancel) edit.save()
                 editor = null
             }
             return true
