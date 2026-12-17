@@ -253,6 +253,15 @@ internal class VrKeyboard(initialLayer: Layer = Layer.TEXT) {
         return true
     }
 
+    /** Testable focus operation for layouts that intentionally repeat a physical key code. */
+    fun focusAt(targetRow: Int, targetColumn: Int): Boolean {
+        if (targetRow !in currentRows.indices || targetColumn !in currentRows[targetRow].indices) return false
+        row = targetRow
+        column = targetColumn
+        aim = centersForLayer()[row][column]
+        return true
+    }
+
     fun confirm(): Stroke? {
         val key = selected
         key.action?.let {
