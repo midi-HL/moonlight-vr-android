@@ -1,14 +1,24 @@
 # 当前任务状态
 
-## ACTIVE · 2026-12-18 辰星 23:07 真机反馈修复
+## 2026-12-18 09:01 真机反馈 · 进行中
 
-完整原文 `../feedback-vr-20261217-2307-verbatim.txt` 已读完。当前分支 `vr/reset-20261216`，基线 `a938c7546fd80399a55ceff4c8764b075a10d555`，修复候选已收口到 `55e74cfa0acab5c2d1e4e0075cc199d34c379e0c`，工作树干净且 `vr-target/vr/reset-20261216` 一致。对应 GitHub Actions `50166836814` 已完成且成功，两个任务均通过。主任务完成 JVM、lint、原生回归、APK 与身份/签名校验，单眼任务完成隔离 headless Android 11 AVD，并通过页面场景 4 项、串流工具 3 项、串流页面 2 项、指定回中 1 项、网页 1 项、视频比例 1 项和完整单眼旅程 1 项。产物包含单眼证据、设备测试包和 JVM 报告，当前证据目录为外层 `../audit-reset/mono-50166836814/`，Actions 运行页面为 https://github.com/midi-HL/moonlight-vr-android/actions/runs/50166836814 。
+基线 `77740e51`。按辰星授权先依据文字修复跨页面视角、手机界面闪帧、手柄提示与 VR 主题。旧组 8 件、新组 6 件已齐，7 张视频拼图已生成。**尚未实际看图或观看视频拼图，媒体视觉核对未完成**。本轮尚未验证或交付。
 
-本轮已修复并验证 23:07 反馈对应的视角和生命周期问题。VR 自动回中按一次启用周期消费，跨 Activity/页面切换不会再次把视角拉回中心，手动回中与自动 epoch 同一稳定姿态只消费一次。扫码页固定横屏并保留配置变化，使用 ZXing 解码帧的低分辨率彩色 TextureView 预览并保留低频灰度兜底，退出和错误路径释放资源。串流键盘提供文本、符号和完整 PC 三层，MENU+Shift 短按开关、长按仍进快捷设置，X/Y 实际切层，US 键盘 Shift 映射和宿主按键回归已覆盖。设置编辑器提供固定行列、文字预览、数字页、删除/完成和彩色 A/X/Y/B 提示。所有 VR 页面和弹窗统一圆角安全面板裁切，串流视频按源比例保持直角和黑边，信息面板与操作条移到画面外。
+## DONE · 2026-12-18 辰星 23:07 真机反馈修复与交付
 
-主代理已复查本轮 37 个改动路径的完整 diff、相邻调用链、输入释放配对、Activity 生命周期、资源释放、XML/YAML 和 `git diff --check`。没有连接辰星笔记本，也没有弹窗或抢占共享模拟器。真实头显双眼、物理相机、实体蓝牙手柄、Sunshine 配对和真实网络串流仍不在容器可证明范围。当前还未发布本轮 APK 或发送本轮 Telegram。
+已完整读取 `../feedback-vr-20261217-2307-verbatim.txt`，并在 Linux 容器完成修复、审查、回归和交付。最终源码提交 `77740e5166136b986cfeeeccc23abfdf7ec2b242` 位于 `vr/reset-20261216`，源码改动在交付时保持干净，`vr-target/vr/reset-20261216` 与源码提交一致。交付后仅更新本状态文档和项目交接文档，没有改动源码。
 
-下一步是将 VR review 版本号提升为 `12.15.0-vr.20261218` / versionCode `121500007`，提交并推送后核验该最终 SHA 的完整 Actions。Actions 全绿后创建唯一绑定该 SHA 的 `vr-target` 预发布 Release，下载逐文件核对并更新外层交付记录，再按原流程向辰星 Telegram 发送一次。本次不重跑已完成的旧 SHA 或旧 Actions。
+最终版本为 `12.15.0-vr.20261218`，versionCode `121500007`，包名 `com.limelight.vplus_debug.vrreview`。匹配 GitHub Actions [50179885935](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50179885935) 已完成且两个任务成功。JVM 共 1,763 项，1,762 通过、1 项跳过、0 失败和错误。VR 相关 194 项通过，原生回归 3 项通过，lint 为 0 错误、454 warnings、5 hints。隔离 headless Android 11 AVD 的 7 项仪器测试全部通过，保留 18 张单眼截图。
+
+本轮修复覆盖自动回中 epoch 与跨页面姿态保持、扫码页横屏与彩色帧预览、文本/符号/PC 三层手柄键盘、MENU+Shift 短按和长按快捷设置、X/Y 切换键盘层、US Shift 映射、设置编辑器固定行列与文字预览、彩色 A/X/Y/B 提示、统一圆角安全面板、源比例直角串流画面、画面外信息面板和下方操作栏。
+
+预发布 Release [vr-review-20261218-77740e516613](https://github.com/midi-HL/moonlight-vr-android/releases/tag/vr-review-20261218-77740e516613) 已创建并核验。tag 对象和 `targetCommitish` 均为 `77740e5166136b986cfeeeccc23abfdf7ec2b242`，5 个附件均已从 Release 下载逐文件校验。交付目录为 `../deliveries/Moonlight VR 12.15.0-vr.20261218/`。主 APK 大小 44,805,697 字节，SHA-256 为 `c6eecd960a03bb5e28c29cc0a84bf115f2b6c2955a72cc61866165fe6eac9f40`。androidTest APK SHA-256 为 `e07855cb43c546f82eb26b0a241d64f255204ff15d3e0baf82d13c9410e771eb`。
+
+结果文档、单眼拼图和主 APK 已发送至已核实的辰星 Telegram 私聊。消息回执为结果文档 810、单眼拼图 811、APK 812，记录在 `../audit-reset/telegram-send-50179885935.json`。旧 Actions、旧 Release 附件和旧 APK 均未删除，清理数量为 0。
+
+本轮没有连接辰星笔记本、没有弹窗或抢焦点，也没有操作共享模拟器。真实双眼头显、头追、实体蓝牙手柄、实物二维码、Sunshine 配对、真实网络串流和复杂网页控件仍需设备验收。CI 的虚拟相机、合成串流和模拟输入不替代这些真机范围。
+
+恢复后只读核验确认发布流程已完成，当前没有待执行的构建、Actions、Release 或 Telegram 发件动作。
 
 ## 2026-12-17 VR 重制预览版已交付，等待验收
 

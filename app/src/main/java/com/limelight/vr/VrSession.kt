@@ -79,6 +79,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val router = VrGamepadRouter()
     private val automaticRecenter = VrAutoRecenterEpoch()
+    internal var worldCenter = VrWorldCenter()
+        private set
     private val menuShiftShortcut = VrMenuShiftShortcut()
     private val homeDock = VrHomeDockRouter()
     private val pageOwnedKeyUps = mutableMapOf<Pair<Int, Int>, Long>()
@@ -190,6 +192,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     private fun applySettings(clean: VrSettings) {
         if (clean == settings) return
         val wasEnabled = enabled
+        if (!wasEnabled && clean.enabled) worldCenter = VrWorldCenter()
         automaticRecenter.updateSession(clean.enabled, clean.recenterOnEnter)
         settings = clean
         enabled = clean.enabled
@@ -216,6 +219,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             hideLocalImeFromVrWindows()
         }
         refreshHosts()
+        if (wasEnabled && !enabled) VrCardboardViewApi.endTrackingSession()
         Log.i(TAG, "updateSettings: enabled=$enabled scale=${clean.screenScale}")
     }
 
@@ -548,6 +552,7 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             window?.let { WeakReference(it) }).also { entry ->
             decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) {
+                    updateFloatingWindow(entry)
                     view.post { updateFloatingWindow(entry) }
                 }
 
@@ -560,7 +565,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         }
         dialogDecors.remove(registration)
         dialogDecors.add(registration)
-        // Run after the caller's post-show sizing/opacity updates.
+        // Cover the first traversal as well as post-show sizing/opacity updates.
+        updateFloatingWindow(registration)
         decor.post { updateFloatingWindow(registration) }
         onWindowDirty?.invoke()
     }
@@ -573,7 +579,8 @@ object VrSession : Application.ActivityLifecycleCallbacks {
     ) {
         val owner = entry.owner.get() ?: return
         val decor = entry.decor.get() ?: return
-        val hidden = !forceVisible && enabled && hosts.containsKey(owner) && decor.isAttachedToWindow
+        val hidden = !forceVisible && enabled && hosts.containsKey(owner) &&
+            (decor.isAttachedToWindow || entry.window?.get() != null)
         val window = entry.window?.get()
         if (hidden) {
             if (entry.originalUi == null) entry.originalUi = decor.systemUiVisibility
@@ -943,7 +950,13 @@ object VrSession : Application.ActivityLifecycleCallbacks {
         }
     }
 
-    override fun onActivityStarted(activity: Activity) = Unit
+    override fun onActivityStarted(activity: Activity) {
+        // A stopped destination lost its SurfaceView. Cover it before the return transition.
+        if (enabled) {
+            ensureHost(activity)
+            syncFloatingWindows()
+        }
+    }
 
     override fun onActivityResumed(activity: Activity) {
         if (activeActivity !== activity) {

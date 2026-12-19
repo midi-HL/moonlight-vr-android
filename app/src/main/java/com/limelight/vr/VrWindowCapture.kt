@@ -175,6 +175,9 @@ class VrWindowCapture internal constructor(
     }
 
     private fun capturePanel() {
+        // The bitmap cache can outlive a theme preference change. Refresh the palette
+        // before the equality fast path so detached VR controls repaint immediately.
+        if (panel.refreshPalette()) lastPanelSettings = null
         val state = VrSession.panelSnapshot
         if (hasConnectingScene && streamDialog == null && !state.open) {
             lastPanelSettings = null

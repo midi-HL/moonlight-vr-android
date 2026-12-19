@@ -70,16 +70,16 @@ class VrStreamToolsRuntimeTest {
     @Test fun detachedToolsShowFocusAndModifierState() {
         val dock = Bitmap.createBitmap(VrToolGeometry.WIDTH_PX, VrToolGeometry.DOCK_HEIGHT_PX, Bitmap.Config.ARGB_8888)
         val panel = Bitmap.createBitmap(VrToolGeometry.WIDTH_PX, VrToolGeometry.HEIGHT_PX, Bitmap.Config.ARGB_8888)
-        val pink = Color.rgb(255, 107, 157)
+        val palette = VrPalette(context)
         try {
             onMain {
                 val view = VrPanelView(context)
                 val canvas = Canvas(panel)
                 view.drawDock(Canvas(dock), VrDockAction.KEYBOARD)
                 assertEquals(0, Color.alpha(dock.getPixel(0, 0)))
-                assertEquals(pink, dock.getPixel(570, 25))
+                assertEquals(palette.accent, dock.getPixel(570, 25))
                 view.drawStreamSettings(canvas, VrSettings.DEFAULT, 1, false)
-                assertEquals(Color.rgb(142, 235, 211), panel.getPixel(750, 198))
+                assertEquals(palette.accent, panel.getPixel(750, 198))
 
                 panel.eraseColor(Color.TRANSPARENT)
                 val keys = VrKeyboard()
@@ -91,7 +91,7 @@ class VrStreamToolsRuntimeTest {
                 assertEquals(Color.rgb(255, 166, 72), panel.getPixel(shiftX, shiftY))
                 val colors = IntArray(panel.width * panel.height)
                 panel.getPixels(colors, 0, panel.width, 0, 0, panel.width, panel.height)
-                assertTrue("Focused key has a visible outline", colors.any { it == pink })
+                assertTrue("Focused key has a visible outline", colors.any { it == palette.accent })
                 keys.confirm()
                 keys.confirm()
                 keys.focus(KeyEvent.KEYCODE_2)
@@ -99,7 +99,7 @@ class VrStreamToolsRuntimeTest {
                 assertEquals("@", keys.label(keys.selected))
                 val (digitX, digitY) = keyCenter(keys)
                 assertEquals("The focused digit keeps the keyboard focus fill",
-                    Color.rgb(76, 39, 60), panel.getPixel(digitX, digitY))
+                    palette.selected, panel.getPixel(digitX, digitY))
                 assertEquals(0, Color.alpha(panel.getPixel(0, 0)))
             }
             File(context.cacheDir, "vr-keyboard.png").outputStream().use { stream ->

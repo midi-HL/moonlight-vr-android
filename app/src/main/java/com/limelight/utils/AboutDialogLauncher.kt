@@ -122,8 +122,8 @@ object AboutDialogLauncher {
                 clearStateIfEmpty(state)
             }
         }
-        dialog.show()
         com.limelight.vr.VrSession.registerDialog(dialog)
+        dialog.show()
         applyDialogWidth(dialog, context, portraitMaxDp = 448, landscapeMaxDp = 860)
         return dialog
     }
@@ -172,8 +172,8 @@ object AboutDialogLauncher {
                 clearStateIfEmpty(state)
             }
         }
-        dialog.show()
         com.limelight.vr.VrSession.registerDialog(dialog)
+        dialog.show()
         applyDialogWidth(dialog, context, portraitMaxDp = 650, landscapeMaxDp = 920)
         return dialog
     }

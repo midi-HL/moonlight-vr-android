@@ -21,6 +21,7 @@ class VrPageSceneRuntimeTest {
         val root = FrameLayout(activity)
         val legacyButton = Button(activity).apply {
             text = "Host Alpha"
+            setOnClickListener { }
             setBackgroundColor(Color.RED)
             isFocusable = true
         }
@@ -40,6 +41,10 @@ class VrPageSceneRuntimeTest {
                 pixels.count { Color.alpha(it) > 0 } > pixels.size * .65)
             assertEquals("The red 2D button background must not be projected", 0,
                 pixels.count { it == Color.RED })
+            val footer = pixels.asList().subList(bitmap.width * 648, bitmap.width * 696)
+            for (color in listOf(Color.rgb(94, 207, 135), Color.rgb(255, 115, 112), Color.rgb(255, 204, 79))) {
+                assertTrue("Page footer must show A, B and Y glyphs", footer.count { it == color } > 50)
+            }
             listOf(0 to 0, bitmap.width - 1 to 0, 0 to bitmap.height - 1,
                 bitmap.width - 1 to bitmap.height - 1).forEach { (x, y) ->
                 assertEquals("The VR scene should preserve all four transparent rounded corners",

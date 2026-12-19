@@ -408,10 +408,10 @@ object AppActionSheet {
             }
         }
 
+        com.limelight.vr.VrSession.registerDialog(dialog)
         dialog.show()
         // Some dialog themes create their Window decor only during show().
         vrSheet?.let { dialog.window?.decorView?.setTag(R.id.vr_sheet_model, it) }
-        com.limelight.vr.VrSession.registerDialog(dialog)
         dialog.window?.let { window ->
             window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             if (fullScreen) {

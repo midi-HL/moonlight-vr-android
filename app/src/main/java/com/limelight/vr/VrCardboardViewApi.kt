@@ -14,6 +14,17 @@ internal class VrCardboardViewApi private constructor(context: Context, var prof
     CardboardViewApi(context) {
 
     companion object {
+        // Each SDK view owns a separate EKF with its own yaw origin. Keep only the pose
+        // source session-wide. Lens distortion and GL resources stay on the owning view.
+        private var tracking: CardboardViewApi? = null
+        private val readers = mutableSetOf<VrCardboardViewApi>()
+
+        fun endTrackingSession() = synchronized(readers) {
+            readers.clear()
+            tracking?.close()
+            tracking = null
+        }
+
         fun install(view: CardboardView, profile: VrViewerProfile): VrCardboardViewApi {
             // This AAR has no API setter. Replace it once before setRenderer starts GL.
             // app/proguard-rules.pro keeps the SDK classes and fields in both builds.
@@ -30,6 +41,24 @@ internal class VrCardboardViewApi private constructor(context: Context, var prof
 
     private var lens: LensDistortion? = null
     private var applied: VrViewerProfile? = null
+    private val application = context.applicationContext
+
+    override fun resumeHeadTracker() {
+        synchronized(readers) {
+            val source = tracking ?: CardboardViewApi(application).also { tracking = it }
+            if (readers.add(this) && readers.size == 1) source.resumeHeadTracker()
+        }
+    }
+
+    override fun pauseHeadTracker() {
+        synchronized(readers) {
+            if (readers.remove(this) && readers.isEmpty()) tracking?.pauseHeadTracker()
+        }
+    }
+
+    override fun getPose(position: FloatArray, orientation: FloatArray) {
+        synchronized(readers) { tracking?.getPose(position, orientation) }
+    }
 
     override fun setScreenParams(width: Int, height: Int) {
         super.setScreenParams(width, height)
@@ -63,6 +92,7 @@ internal class VrCardboardViewApi private constructor(context: Context, var prof
     override fun getFieldOfViewParamsTop() = VrViewerProfile.FOV_CAP
 
     override fun close() {
+        pauseHeadTracker()
         lens?.close()
         lens = null
         applied = null

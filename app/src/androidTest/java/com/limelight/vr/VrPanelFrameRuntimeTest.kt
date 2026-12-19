@@ -8,6 +8,7 @@ import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.cardboard.sdk.HeadTransform
+import com.limelight.utils.AppTheme
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLContext
@@ -18,6 +19,40 @@ import org.junit.runner.RunWith
 /** Exercises the main-thread capture queue and GL upload/visibility seam. */
 @RunWith(AndroidJUnit4::class)
 class VrPanelFrameRuntimeTest {
+    @Test fun cachedVrPanelIsRecapturedWhenNightThemeChanges() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val prefs = context.getSharedPreferences("AppTheme", android.content.Context.MODE_PRIVATE)
+        val originalMode = AppTheme.getAppThemeMode(context)
+        var capture: VrWindowCapture? = null
+        try {
+            instrumentation.runOnMainSync {
+                prefs.edit().putString("theme_mode", AppTheme.THEME_MODE_LIGHT).commit()
+                VrSession.setPanelOpen(true)
+                capture = VrWindowCapture(View(context), VrPanelView(context), false).also { it.stop() }
+                val method = VrWindowCapture::class.java.getDeclaredMethod("capturePanel").apply { isAccessible = true }
+                method.invoke(capture)
+                val first = requireNotNull(capture).consumePanel()
+                assertNotNull("The initial settings frame is published", first)
+                val lightBackdrop = requireNotNull(first).bitmap.getPixel(600, 60)
+                requireNotNull(first).bitmap.let { capture?.returnPanel(it) }
+                // Mutate the same persisted theme input consumed by VrPalette, without a 2D window.
+                prefs.edit().putString("theme_mode", AppTheme.THEME_MODE_DARK).commit()
+                method.invoke(capture)
+                val darkFrame = requireNotNull(capture).consumePanel()
+                assertNotNull("An unchanged VR panel is republished after its theme changes", darkFrame)
+                assertNotEquals("The cached bitmap now uses the selected dark surface",
+                    lightBackdrop, requireNotNull(darkFrame).bitmap.getPixel(600, 60))
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                prefs.edit().putString("theme_mode", originalMode).commit()
+                capture?.stop()
+                VrSession.setPanelOpen(false)
+            }
+        }
+    }
+
     @Test fun redesignedPanelRendersOpaqueBackgroundAndCustomControlMarks() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bitmap = Bitmap.createBitmap(1024, 576, Bitmap.Config.ARGB_8888)
@@ -30,7 +65,7 @@ class VrPanelFrameRuntimeTest {
 
             assertEquals("Panel backdrop covers the formerly transparent canvas", 255,
                 Color.alpha(bitmap.getPixel(320, 120)))
-            val accent = Color.rgb(142, 235, 211)
+            val accent = VrPalette(instrumentation.targetContext).accent
             val headsetAccentPixels = countColorNear(bitmap, left = 181, top = 55, right = 216, bottom = 90,
                 color = accent, tolerance = 8)
             assertTrue("The custom headset mark is rendered above its background", headsetAccentPixels >= 8)

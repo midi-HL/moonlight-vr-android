@@ -1,4 +1,7 @@
 <resources>
+    <string name="vr_hint_move">移动</string>
+    <string name="vr_hint_page">翻页</string>
+    <string name="vr_hint_adjust">调整</string>
     <string name="vr_scene_app_title">Moonlight VR</string>
     <string name="vr_scene_computers_title">电脑</string>
     <string name="vr_scene_computers_subtitle">选择要连接的电脑</string>

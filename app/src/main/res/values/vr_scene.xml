@@ -1,4 +1,7 @@
 <resources>
+    <string name="vr_hint_move">Navigate</string>
+    <string name="vr_hint_page">Page</string>
+    <string name="vr_hint_adjust">Adjust</string>
     <string name="vr_scene_app_title">Moonlight VR</string>
     <string name="vr_scene_computers_title">Computers</string>
     <string name="vr_scene_computers_subtitle">Choose a computer to connect</string>

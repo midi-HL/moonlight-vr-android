@@ -29,6 +29,7 @@ class VrTheaterView(context: Context, private val decor: View, private val isVid
     }
     private val capture = VrWindowCapture(decor, panelView, isVideoHost, pageScene)
     private val renderer = VrTheaterRenderer(capture, isVideoHost)
+    private val worldCenter = VrSession.worldCenter
     private val trackerReadiness = VrTrackerReadiness(context)
     private var resumed = false
     private var released = false
@@ -39,6 +40,8 @@ class VrTheaterView(context: Context, private val decor: View, private val isVid
         @Suppress("DEPRECATION")
         val trackerDisplay = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
         renderer.configureTrackerReadiness(trackerReadiness::matches, { trackerDisplay.rotation })
+        renderer.shareCenter(worldCenter)
+        worldCenter.activate(renderer)
         setRenderer(renderer)
         setKeepScreenOn(true)
         setStereoRenderMode(!VrSession.settings.singleEyeTestMode)
@@ -92,6 +95,7 @@ class VrTheaterView(context: Context, private val decor: View, private val isVid
 
     /** Keep the visible stereo surface/tracker through onPause; onStop owns final teardown. */
     fun pausePresentation() {
+        worldCenter.deactivate(renderer)
         presentationActive = false
         capture.pause()
     }
@@ -110,17 +114,18 @@ class VrTheaterView(context: Context, private val decor: View, private val isVid
 
     fun resumePresentation() {
         if (released) return
+        worldCenter.activate(renderer)
         presentationActive = true
         syncViewerProfile()
         if (resumed) capture.resume()
     }
 
-    /** Marshalled onto the GL thread so head-pose state is not read concurrently. */
-    fun recenter() = queueEvent { renderer.recenter() }
+    fun recenter() = worldCenter.request(renderer)
 
     fun release() {
         if (released) return
         released = true
+        worldCenter.deactivate(renderer)
         Log.i(TAG, "release: onDestroy")
         trackerReadiness.pause()
         capture.stop()
