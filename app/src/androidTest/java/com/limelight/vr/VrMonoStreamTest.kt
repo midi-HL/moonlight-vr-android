@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.limelight.binding.video.PerformanceInfo
 import java.io.File
+import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,7 +20,7 @@ import org.junit.runner.RunWith
 /** A generated edge chart goes through SurfaceTexture, OES and the actual mono renderer. */
 @RunWith(AndroidJUnit4::class)
 class VrMonoStreamTest {
-    private fun checkRectangle(frame: Bitmap, aspect: Float) {
+    private fun checkRectangle(frame: Bitmap, aspect: Float): Int {
         val rows = (0 until frame.height).mapNotNull { y ->
             val x = (0 until frame.width).filter { column ->
                 val p = frame.getPixel(column, y)
@@ -35,6 +36,43 @@ class VrMonoStreamTest {
         assertEquals("Right edge", top.third.toDouble(), bottom.third.toDouble(), 2.0)
         assertEquals("Video width/height", aspect,
             (top.third - top.second + 1).toFloat() / (bottom.first - top.first + 1), .035f)
+        return bottom.first
+    }
+
+    private fun focusTop(frame: Bitmap, palette: VrPalette): Int? {
+        // This single-column sheet has no text in the middle of the row. Require both
+        // horizontal strokes and the selected fill, even if the video matches the accent.
+        val center = frame.width / 2
+        val halfSpan = frame.width / 12
+        fun stripe(y: Int, expected: Int): Boolean =
+            (center - halfSpan until center + halfSpan).all { x ->
+                val pixel = frame.getPixel(x, y)
+                abs(Color.red(pixel) - Color.red(expected)) <= 16 &&
+                    abs(Color.green(pixel) - Color.green(expected)) <= 16 &&
+                    abs(Color.blue(pixel) - Color.blue(expected)) <= 16
+            }
+
+        // Scan the whole frame so an overlapping dialog still fails the position check.
+        // Anti-aliasing can make one border occupy several adjacent rows. Group each
+        // border first, then return the first row of the upper group rather than the
+        // last row of it. This keeps the position assertion anchored to the real edge.
+        val strokes = (0 until frame.height).filter { stripe(it, palette.accent) }
+        val runs = buildList {
+            for (row in strokes) {
+                val previous = lastOrNull()
+                if (previous != null && row == previous.last + 1) {
+                    removeAt(lastIndex)
+                    add(previous.first..row)
+                } else {
+                    add(row..row)
+                }
+            }
+        }
+        val inset = maxOf(2, frame.height / 180) // Skip the filtered edge pixels.
+        return runs.zipWithNext().firstOrNull { (top, bottom) ->
+            bottom.first - top.last > 2 * inset &&
+                (top.last + 1 until bottom.first).all { stripe(it, palette.selected) }
+        }?.first?.first
     }
 
     @Test fun fullWidthAtBothSourceRatios() {
@@ -109,7 +147,9 @@ class VrMonoStreamTest {
                     if (previousWidth != 0) assertEquals("Same width", previousWidth.toDouble(), span.toDouble(), 15.0)
                     previousWidth = span
                 } finally { frame.recycle() }
+                lateinit var palette: VrPalette
                 scenario.onActivity { host ->
+                    palette = VrPalette(host)
                     dialog = android.widget.FrameLayout(host).apply {
                         setTag(com.limelight.R.id.vr_sheet_model, VrSheet {
                             VrScenePage("test-menu", "Streaming", listOf(
@@ -128,19 +168,12 @@ class VrMonoStreamTest {
                     File(dir, "stream-menu-${w/100}x9.png").outputStream().use {
                         assertTrue(menu.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
-                    checkRectangle(menu, w / 900f)
-                    val bottom = (0 until menu.height).last { y ->
-                        val color = menu.getPixel(menu.width * 2 / 5, y)
-                        Color.blue(color) > 135 && Color.red(color) < 85 && Color.green(color) in 65..135
-                    }
-                    val focus = (0 until menu.height).firstOrNull { y ->
-                        (menu.width / 3 until menu.width * 2 / 3).count { x ->
-                            val color = menu.getPixel(x, y)
-                            Color.green(color) > 190 && Color.blue(color) > 160 && Color.red(color) < 150
-                        } > 25
+                    val bottom = checkRectangle(menu, w / 900f)
+                    val focus = checkNotNull(focusTop(menu, palette)) {
+                        "Missing focus outline at ${w}x900, accent=${palette.accent.toUInt().toString(16)}"
                     }
                     assertTrue("Dialog focus must be below the stream, bottom=$bottom focus=$focus",
-                        focus != null && focus > bottom + 3)
+                        focus > bottom + 3)
                 } finally { menu.recycle() }
                 scenario.onActivity { dialog = null; mono?.capture?.markDirty() }
             }
