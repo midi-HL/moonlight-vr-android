@@ -57,7 +57,7 @@ class VrMonoStreamTest {
         // border first, then return the first row of the upper group rather than the
         // last row of it. This keeps the position assertion anchored to the real edge.
         val strokes = (0 until frame.height).filter { stripe(it, palette.accent) }
-        val runs = buildList {
+        val runs = buildList<IntRange> {
             for (row in strokes) {
                 val previous = lastOrNull()
                 if (previous != null && row == previous.last + 1) {

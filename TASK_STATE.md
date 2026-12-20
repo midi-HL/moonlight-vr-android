@@ -1,5 +1,11 @@
 # 当前任务状态
 
+## 2026-12-20 · 修复仪器测试包编译
+
+`60611457` 的 [Actions 50548056672](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50548056672) 在 `compileNonRootDebugAndroidTestKotlin` 失败。静态检查、原生、JVM、lint、主 APK 构建通过，未执行签名核验或 AVD。`VrMonoStreamTest.focusTop` 现显式使用 `buildList<IntRange>`，使首尾行属性可解析。颜色、描边、填充和间距要求不变。VR 预览版单独递增为 `12.15.0-vr.20261220` / `121500008`。
+
+下一步核对修复提交的 `vr-build`、8 组仪器输出和两种画幅的四张实帧。不要重跑旧提交。仅使用 Actions 隔离设备，不连接辰星电脑或共享模拟器，不发 Telegram。
+
 ## 2026-12-19 · 12 月 18 日 09:01 反馈 · 串流菜单焦点回归
 
 `b7af246e` 的 [Actions 50420312995](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50420312995) 已结束。构建、签名、lint、JVM、原生回归通过。隔离 AVD 16/17 通过，含主题缓存重绘。唯一失败为 `VrMonoStreamTest.fullWidthAtBothSourceRatios` 的 16:9 固定青色焦点断言。归档帧的实际视频底边为 295，深玫红焦点框上、下沿为 352、375。测试已改为按主题识别连续描边与选中填充，保留最小间距和比例断言。离线像素回放识别到 352。合成边界帧验证 +3 拒绝、+4 通过，缺失描边和错误填充拒绝。该结果不代表 Android 仪器执行。
