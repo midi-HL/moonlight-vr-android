@@ -1,6 +1,7 @@
 package com.limelight.vr
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,5 +58,24 @@ class VrWorldCenterTest {
         assertTrue(world.seedPose(settings, pose, center))
         assertArrayEquals(turned, pose, 0f)
         assertArrayEquals(upright, center, 0f)
+    }
+
+    @Test fun recenterDuringHandoffWaitsForTheNewOwnersFirstStableFrame() {
+        val pose = FloatArray(4)
+        world.activate(home)
+        assertFalse(world.seedPose(home, pose, out))
+        world.frame(home, upright, out) { true }
+        world.frame(home, reclined, out) { false }
+        world.activate(settings)
+        world.request(settings)
+        world.frame(home, upright, out) { error("Late frame consumed the new request") }
+        assertFalse(world.seedPose(home, pose, out))
+        assertTrue(world.seedPose(settings, pose, out))
+        assertArrayEquals(reclined, pose, 0f)
+        assertArrayEquals(upright, out, 0f)
+        world.frame(settings, turned, out) { false }
+        assertArrayEquals(turned, out, 0f)
+        world.frame(settings, upright, out) { false }
+        assertArrayEquals(turned, out, 0f)
     }
 }

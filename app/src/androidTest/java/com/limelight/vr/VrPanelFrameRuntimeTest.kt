@@ -9,9 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.cardboard.sdk.HeadTransform
 import com.limelight.utils.AppTheme
-import javax.microedition.khronos.egl.EGL10
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.egl.EGLContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -112,7 +109,7 @@ class VrPanelFrameRuntimeTest {
                 capture = VrWindowCapture(View(context), VrPanelView(context), false).also { it.stop() }
                 renderer = VrTheaterRenderer(requireNotNull(capture), false)
             }
-            withGl { config ->
+            withVrTestGl { config ->
                 val output = requireNotNull(renderer)
                 val input = requireNotNull(capture)
                 val panelFrame = VrTheaterRenderer::class.java.getDeclaredField("hasQuickPanelFrame")
@@ -207,7 +204,7 @@ class VrPanelFrameRuntimeTest {
             }
             val capturePanel = VrWindowCapture::class.java.getDeclaredMethod("capturePanel")
                 .apply { isAccessible = true }
-            withGl { config ->
+            withVrTestGl { config ->
                 val output = requireNotNull(renderer)
                 val input = requireNotNull(capture)
                 val uploadedGeneration = VrTheaterRenderer::class.java.getDeclaredField("uploadedPanelGeneration")
@@ -248,33 +245,6 @@ class VrPanelFrameRuntimeTest {
                 VrSession.setPanelOpen(false)
                 VrSession.updateSettings(context, original)
             }
-        }
-    }
-
-    private fun withGl(block: (EGLConfig) -> Unit) {
-        val egl = EGLContext.getEGL() as EGL10
-        val display = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY)
-        assertTrue(egl.eglInitialize(display, IntArray(2)))
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val count = IntArray(1)
-        assertTrue(egl.eglChooseConfig(display, intArrayOf(
-            EGL10.EGL_SURFACE_TYPE, EGL10.EGL_PBUFFER_BIT, 0x3040, 4,
-            EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
-            EGL10.EGL_ALPHA_SIZE, 8, EGL10.EGL_NONE), configs, 1, count))
-        assertTrue("A GLES2 pbuffer config is required", count[0] > 0)
-        val config = requireNotNull(configs[0])
-        val gl = egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT,
-            intArrayOf(0x3098, 2, EGL10.EGL_NONE))
-        val surface = egl.eglCreatePbufferSurface(display, config, intArrayOf(
-            EGL10.EGL_WIDTH, 16, EGL10.EGL_HEIGHT, 16, EGL10.EGL_NONE))
-        try {
-            assertTrue(egl.eglMakeCurrent(display, surface, surface, gl))
-            block(config)
-        } finally {
-            egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
-            egl.eglDestroySurface(display, surface)
-            egl.eglDestroyContext(display, gl)
-            egl.eglTerminate(display)
         }
     }
 }

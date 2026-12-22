@@ -18,6 +18,7 @@ import com.limelight.PcView
 import com.limelight.preferences.AddComputerManually
 import com.limelight.preferences.BackgroundSource
 import com.limelight.preferences.StreamSettings
+import com.limelight.utils.AboutDialogLauncher
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -112,6 +113,40 @@ class VrSingleEyeJourneyTest {
             for (x in 0 until image.width step 20) for (y in 0 until image.height step 20) colors += image.getPixel(x,y)
             assertTrue("Blank GL image at $name", colors.size > 24)
         } finally { image.recycle() }
+    }
+
+    private fun checkAboutProjection() {
+        lateinit var host: PcView
+        lateinit var projection: VrMonoView
+        var dialog: android.app.Dialog? = null
+        try {
+            inst.runOnMainSync {
+                host = VrSession.focusedActivityForTest() as PcView
+                projection = checkNotNull(monoView(host.window.decorView))
+                val about = host.vrScenePage().cards.single { it.key == "about" }
+                checkNotNull(about.activate).invoke()
+                dialog = checkNotNull(AboutDialogLauncher.dialogSnapshot()?.main)
+                // Same main-loop turn as show(), before Android's first window traversal.
+                val attrs = checkNotNull(dialog?.window).attributes
+                assertTrue("Native About must be hidden before its first draw", attrs.alpha < .001f)
+                assertEquals(0f, attrs.dimAmount, .001f)
+            }
+            waitUntil("About controls in the existing projection") {
+                val root = VrSession.activeDialogDecors(host.window.decorView).lastOrNull()
+                    ?: return@waitUntil false
+                root === dialog?.window?.decorView && root.isLaidOut &&
+                    VrSceneActions(host).content(root, modal = true).cards.any { it.activate != null }
+            }
+            photo("10-about")
+            inst.runOnMainSync {
+                assertSame(projection, monoView(host.window.decorView))
+                assertTrue(checkNotNull(dialog?.window).attributes.alpha < .001f)
+            }
+        } finally {
+            inst.runOnMainSync { dialog?.dismiss() }
+        }
+        awaitPage(PcView::class.java)
+        inst.runOnMainSync { assertSame(projection, monoView(host.window.decorView)) }
     }
 
     @Test fun navigateAndCapture() {
@@ -264,6 +299,7 @@ class VrSingleEyeJourneyTest {
             key(VrKeys.BUTTON_B)
             assertFalse(VrSession.panelOpen)
             assertTrue(VrSession.panelSnapshot.generation > openGeneration)
+            checkAboutProjection()
         } finally {
             inst.runOnMainSync {
                 VrSession.focusedActivityForTest()?.finishAffinity()

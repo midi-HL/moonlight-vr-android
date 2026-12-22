@@ -1,14 +1,14 @@
 # 当前任务状态
 
-## 2026-12-22 · instrument compile follow-up
+## 2026-12-22 14:47 +08 · 切页回中与隔离渲染回归
 
-旧软件阶段 `b572cb67400e60a2b7fc68197aa4edb5049bb160` / Actions `50559059795` / AVD 17/17 已完成，未重跑。当前前一提交 `d17334d289409811d003de945930b643197d6056` 已推送至 `vr-target/vr/reset-20261216`，对应 Actions `50983271106`。
+[Actions 50987406308](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50987406308) 对应 `9c9e0816c15728d36e76a9878ebc5b3f2b937bcc`。构建、签名检查成功。隔离 Android 11 AVD 的原 17 项通过，新姿态交接用例只记录了启动，150 秒超时。06:25:23 UTC 记录 launch test activity，直到 06:27:52 终止前没有 landscape ready。失败帧显示搜索主机，视图树仍有 HostSearchRadarView，没有 PoseScene。去掉首次启动对话框后仍然卡在测试宿主，尚未进入姿态比较。
 
-Handoff 测试已修复一个确定的等待逻辑死等：tracker 等 gravity 时 frame tag 为 -1，启动期 helper 不得等待带 tag 帧。当前候选增设 `renderedFrames`，仅用于启动期真实 GL frame 等待和屏幕采集，稳定 tag 计数继续用于姿态确认。另隔离 PcView 首次运行背景来源对话框，在 Activity 启动、横屏就绪和关闭路径检查/还原偏好。
+更正此前的判断。旧计数器对连续相同的标签计数，包含 -1，等待本身还有 10 秒上限。它不能解释 150 秒超时。前次看到壁纸弹窗也不能单独确定根因。PcView 持续搜索可能影响 ActivityScenario 的空闲等待，具体阻塞调用缺少线程栈。
 
-Actions `50983271106` 的完整 JVM、lint、主 APK通过。仪器 APK 编译失败，AVD未运行。日志 `../audit-reset/actions-job-157396201482.log` 显示 `VrPoseSceneRuntimeTest` 新增第二个 companion object，Kotlin 不允许同一类出现两个 companion，导致原有 `rotation/product/inverse` 辅助方法一并 unresolved。已将 tag 常量并入原有 companion，静态差异通过 `git diff --check`。该修正未提交或验证。版本 `12.15.0-vr.20261222` / `121500009`。
+本轮修复在主机和设置页间继续沿用上次的稳定头姿和中心。新增区分当前页面采样的逻辑，切页后立即按回中会等到新页面的首个稳定姿态，旧页面的延迟帧不能抢先处理。隔离 AVD 在 EGL 离屏缓冲区使用生产捕获和渲染代码，逐帧读取左右眼的四色标记。支持原生 Cardboard 的 ARM64 设备保留额外的实窗测试。单眼导航沿用真实 PcView，新增关于弹窗首次绘制前的原生窗口透明度、投影内容与关闭后宿主复用检查。
 
-下一步提交此修复并单次推送，新 SHA 自动触发 Actions。要求仪器包编译成功，handoff 用例与 AVD 其余测试完成，检查 `activity-handoff-bootstrap.png`。不得重跑旧 run 或本地构建，不接触辰星电脑或共享模拟器。网络串流、头显、实体手柄和扫码仍待设备验收。
+只跟踪包含此修改的新提交自动触发的 vr-build，核对 9 组 18 项仪器测试、六张姿态帧和 10-about.png。历史运行均不重跑。真实网络串流、头显与传感器、实体手柄、实物扫码仍待设备验收。
 
 ## 2026-12-22 02:36 +08 · 软件验证完成，等待真实设备验收
 

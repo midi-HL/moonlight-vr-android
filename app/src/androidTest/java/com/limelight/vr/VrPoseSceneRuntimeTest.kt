@@ -1,7 +1,6 @@
 package com.limelight.vr
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -16,16 +15,17 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.preference.PreferenceManager
+import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.cardboard.sdk.CardboardView
 import com.google.cardboard.sdk.HeadTransform
 import com.google.cardboard.sdk.Viewport
-import com.limelight.PcView
-import com.limelight.preferences.BackgroundSource
 import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -46,8 +46,7 @@ class VrPoseSceneRuntimeTest {
     @Test fun syntheticLocalPitchMovesBothEyesVerticallyAfterLandscapeRecenter() {
         val original = VrSession.settings
         instrumentation.runOnMainSync { VrSession.setEnabled(context, false) }
-        val scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         var scene: PoseScene? = null
         var originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         var originalVisibility = 0
@@ -133,27 +132,135 @@ class VrPoseSceneRuntimeTest {
 
     @Test fun handoffKeepsSceneVisibleWhileNewTrackerWaitsForGravity() {
         val original = VrSession.settings
-        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
-        val hadBackgroundDialogFlag = preferences.contains(BackgroundSource.KEY_DIALOG_SHOWN)
-        val originalBackgroundDialogFlag = preferences.getBoolean(BackgroundSource.KEY_DIALOG_SHOWN, false)
-        fun restoreBackgroundDialogFlag() {
-            preferences.edit().apply {
-                if (hadBackgroundDialogFlag) putBoolean(BackgroundSource.KEY_DIALOG_SHOWN,
-                    originalBackgroundDialogFlag)
-                else remove(BackgroundSource.KEY_DIALOG_SHOWN)
-            }.commit()
+        try {
+            instrumentation.runOnMainSync {
+                VrSession.setPanelOpen(false)
+                VrSession.updateSettings(context, VrSettings.DEFAULT.copy(
+                    headTrackingEnabled = true, headTrackingSensitivity = 1f, environmentEnabled = false))
+            }
+            // The x86 AVD has no native Cardboard runtime. Exercise the same projection
+            // and capture code there, including the very first frame of the new renderer.
+            verifyOffscreenHandoff()
+            if (VrSession.hasNativeRuntimeSupport()) verifyCardboardHandoff()
+        } finally {
+            instrumentation.runOnMainSync { VrSession.updateSettings(context, original) }
         }
-        val scenario = try {
-            assertTrue("The test must persistently isolate first-run UI before launching PcView",
-                preferences.edit().putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, true).commit())
-            instrumentation.runOnMainSync { VrSession.setEnabled(context, false) }
-            Log.i(HANDOFF_TAG, "launch test activity")
-            ActivityScenario.launch<PcView>(Intent(context, PcView::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (failure: Throwable) {
-            restoreBackgroundDialogFlag()
-            throw failure
+    }
+
+    private fun verifyOffscreenHandoff() {
+        val world = VrWorldCenter()
+        val center = product(rotation(37f, 0f, 1f, 0f), rotation(11f, 1f, 0f, 0f))
+        val moved = product(center, rotation(7f, 1f, 0f, 0f))
+        val width = 640
+        val height = 360
+        val projection = FloatArray(16).also {
+            Matrix.perspectiveM(it, 0, 90f, width * .5f / height, .1f, 100f)
         }
+        var gravity = true
+        var liveFrames = 0
+
+        fun pose(physical: FloatArray) = HeadTransform().also { inverse(physical).copyInto(it.headView) }
+
+        // Reading back this framebuffer on the GL thread rules out a screenshot
+        // of the old surface being mistaken for the first frame of the new one.
+        fun frame(renderer: VrTheaterRenderer, transform: HeadTransform, name: String): Stereo {
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            renderer.onNewFrame(transform)
+            for (eye in 0..1) {
+                GLES20.glViewport(eye * width / 2, 0, width / 2, height)
+                val eyeFromHead = VrMatrix4.identity()
+                eyeFromHead[12] = if (eye == 0) .032f else -.032f
+                renderer.drawView(eyeFromHead, projection)
+            }
+            val pixels = ByteBuffer.allocateDirect(width * height * 4)
+            GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+            assertEquals("GL error in $name", GLES20.GL_NO_ERROR, GLES20.glGetError())
+            // GL rows start at the bottom. Decode RGBA explicitly on either byte order.
+            val argb = IntArray(width * height) { index ->
+                val offset = ((height - 1 - index / width) * width + index % width) * 4
+                Color.rgb(pixels.get(offset).toInt() and 255, pixels.get(offset + 1).toInt() and 255,
+                    pixels.get(offset + 2).toInt() and 255)
+            }
+            val bitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+            try {
+                saveVrScreen(bitmap, "activity-handoff-$name.png")
+                val stats = inspect(bitmap)
+                assertTrue("$name must have four upright color regions in both eyes: $stats", stats.upright())
+                Log.i(HANDOFF_TAG, "$name liveFrames=$liveFrames y=" + stats.eyes.map { it.centerY() })
+                return stats
+            } finally { bitmap.recycle() }
+        }
+
+        withVrTestGl(width, height) { config ->
+            fun <T> scene(block: (VrTheaterRenderer) -> T): T {
+                lateinit var input: VrWindowCapture
+                val drawn = CountDownLatch(1)
+                instrumentation.runOnMainSync {
+                    val source = Marker(context, drawn).apply { layout(0, 0, 256, 144) }
+                    input = VrWindowCapture(source, VrPanelView(context), false).also { it.pause() }
+                }
+                val renderer = VrTheaterRenderer(input, false, consumeAutomaticRecenter = {
+                    liveFrames++
+                    false
+                })
+                world.activate(renderer)
+                try {
+                    renderer.shareCenter(world)
+                    renderer.configureTrackerReadiness({ _, _ -> gravity }, { 0 })
+                    renderer.onSurfaceCreated(config)
+                    instrumentation.runOnMainSync { input.resume() }
+                    assertTrue("No source frame was drawn", drawn.await(5, TimeUnit.SECONDS))
+                    // Barrier after the draw so publish has completed before the GL upload.
+                    instrumentation.runOnMainSync { input.pause() }
+                    return block(renderer)
+                } finally {
+                    world.deactivate(renderer)
+                    try { renderer.release() } finally { instrumentation.runOnMainSync { input.stop() } }
+                }
+            }
+
+            val (centered, lastStable) = scene { renderer ->
+                world.request(renderer)
+                val initial = pose(center)
+                repeat(2) { renderer.onNewFrame(initial) }
+                SystemClock.sleep(120L) // Three samples spanning the real startup gate's 100 ms.
+                val before = frame(renderer, initial, "center")
+                assertEquals(1, liveFrames)
+                val after = frame(renderer, pose(moved), "moved")
+                for (eye in 0..1) {
+                    assertTrue("Pitch must displace eye $eye beyond the continuity tolerance",
+                        abs(after.eyes[eye].centerY() - before.eyes[eye].centerY()) > 8.0)
+                }
+                before to after
+            }
+
+            gravity = false
+            scene { renderer ->
+                val samples = liveFrames
+                val bootstrap = frame(renderer, pose(VrMatrix4.identity()), "bootstrap")
+                assertSameScenePose(lastStable, bootstrap, 2.0)
+                val waiting = frame(renderer, pose(center), "waiting")
+                assertSameScenePose(lastStable, waiting, 2.0)
+                assertEquals("Pre-gravity poses cannot update the shared center", samples, liveFrames)
+                gravity = true
+                val resumed = pose(moved)
+                repeat(2) { renderer.onNewFrame(resumed) }
+                SystemClock.sleep(120L)
+                val stable = frame(renderer, resumed, "stable")
+                assertEquals("The new tracker became active", samples + 1, liveFrames)
+                assertSameScenePose(lastStable, stable, 2.0)
+                val live = frame(renderer, pose(center), "returned")
+                assertSameScenePose(centered, live, 2.0)
+                for (eye in 0..1) {
+                    assertTrue("Eye $eye must follow motion after bootstrap",
+                        abs(stable.eyes[eye].centerY() - live.eyes[eye].centerY()) > 8.0)
+                }
+            }
+        }
+    }
+
+    private fun verifyCardboardHandoff() {
+        val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         val world = VrWorldCenter()
         var first: PoseScene? = null
         var next: PoseScene? = null
@@ -165,8 +272,6 @@ class VrPoseSceneRuntimeTest {
             scenario.onActivity { activity ->
                 originalOrientation = activity.requestedOrientation
                 originalVisibility = activity.window.decorView.systemUiVisibility
-                assertTrue("The first-run background prompt is isolated from the handoff fixture",
-                    preferences.getBoolean(BackgroundSource.KEY_DIALOG_SHOWN, false))
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             }
             await("Landscape window did not settle for tracker handoff") {
@@ -222,7 +327,7 @@ class VrPoseSceneRuntimeTest {
             val bootstrap = awaitVisibleScene(nextScene, timeoutMs = 1_300L)
             try {
                 assertSameScenePose(lastStable, bootstrap.stereo, 18.0)
-                saveVrScreen(bootstrap.bitmap, "activity-handoff-bootstrap.png")
+                saveVrScreen(bootstrap.bitmap, "cardboard-handoff-bootstrap.png")
             } finally { bootstrap.bitmap.recycle() }
             Log.i(HANDOFF_TAG, "handoff frame continuity captured")
 
@@ -238,17 +343,12 @@ class VrPoseSceneRuntimeTest {
                     next?.let { scene -> if (scene.parent != null) scene.release() }
                     activity.window.decorView.systemUiVisibility = originalVisibility
                     activity.requestedOrientation = originalOrientation
-                    VrSession.updateSettings(activity, original)
                 }
-            } finally {
-                try { scenario.close() } finally {
-                    restoreBackgroundDialogFlag()
-                }
-            }
+            } finally { scenario.close() }
         }
     }
 
-    private class Marker(context: Context) : View(context) {
+    private class Marker(context: Context, private val drawn: CountDownLatch? = null) : View(context) {
         private val paint = Paint()
         override fun onDraw(canvas: Canvas) {
             val colors = intArrayOf(Color.rgb(235, 35, 35), Color.rgb(30, 205, 65),
@@ -259,6 +359,7 @@ class VrPoseSceneRuntimeTest {
                 val top = if (i < 2) 0f else height / 2f
                 canvas.drawRect(left, top, left + width / 2f, top + height / 2f, paint)
             }
+            drawn?.countDown()
         }
     }
 
@@ -319,9 +420,9 @@ class VrPoseSceneRuntimeTest {
                         worldCenter.request(renderer)
                         centeredTag = current.tag
                     }
-                    // A frame drawn while tracker initialization is pending uses a fixed view;
-                    // it must not carry a tag claiming this synthetic pose was already applied.
-                    drawingTag = if (poseReadyField.getBoolean(renderer)) current.tag else -1
+                    // Tag zero identifies a pending frame on the new surface. Poses sent
+                    // with setPhysicalPose have nonzero tags, including the outgoing frame.
+                    drawingTag = if (poseReadyField.getBoolean(renderer)) current.tag else 0
                 }
                 override fun onDrawEye(eye: CardboardView.Eye) = renderer.onDrawEye(eye)
                 override fun onFinishFrame(viewport: Viewport) {
@@ -517,16 +618,18 @@ class VrPoseSceneRuntimeTest {
                     val bitmap = captured.copy(Bitmap.Config.ARGB_8888, false)
                     captured.recycle()
                     if (bitmap != null) {
-                        val stats = inspect(bitmap)
-                        lastStats = stats
-                        if (stats.upright()) return CapturedScene(stats, bitmap)
+                        if (readVisibleTag(scene, bitmap).tag == 0) {
+                            val stats = inspect(bitmap)
+                            lastStats = stats
+                            if (stats.upright()) return CapturedScene(stats, bitmap)
+                        }
                         bitmap.recycle()
                     }
                 }
             }
             SystemClock.sleep(40L)
         }
-        throw AssertionError("The previous single-eye scene must stay visible while the new " +
+        throw AssertionError("The previous stereo scene must stay visible while the new " +
             "tracker waits for gravity. last=$lastStats " +
             "rendererFrames=${scene.renderedFrames.get()}")
     }
@@ -546,7 +649,7 @@ class VrPoseSceneRuntimeTest {
             (bitmap.height * width.toFloat() / bitmap.width).toInt().coerceAtLeast(1), true)
         try {
             val directory = File(context.filesDir, "vr-screens").apply { mkdirs() }
-            File(directory, name).outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(directory, name).outputStream().use { assertTrue(scaled.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally { if (scaled !== bitmap) scaled.recycle() }
     }
 

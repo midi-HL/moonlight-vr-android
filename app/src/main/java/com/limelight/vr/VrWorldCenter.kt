@@ -5,15 +5,19 @@ internal class VrWorldCenter {
     private val center = floatArrayOf(0f, 0f, 0f, 1f)
     private val current = FloatArray(4)
     private var owner: Any? = null
-    private var sampled = false
+    // The last pose can be drawn immediately, but only a sample from the current
+    // foreground renderer may satisfy a new manual recenter request.
+    private var hasPose = false
+    private var ownerSampled = false
     private var pending = false
 
     @Synchronized fun activate(host: Any) {
+        if (owner !== host) ownerSampled = false
         owner = host
     }
 
     @Synchronized fun seedPose(host: Any, pose: FloatArray, centerPose: FloatArray): Boolean {
-        if (owner !== host || !sampled) return false
+        if (owner !== host || !hasPose) return false
         current.copyInto(pose)
         center.copyInto(centerPose)
         return true
@@ -26,13 +30,14 @@ internal class VrWorldCenter {
     @Synchronized fun request(host: Any) {
         if (owner !== host) return
         // Freeze the pose at button time even if navigation destroys this GL queue immediately.
-        if (sampled) current.copyInto(center) else pending = true
+        if (ownerSampled) current.copyInto(center) else pending = true
     }
 
     @Synchronized fun frame(host: Any, pose: FloatArray, out: FloatArray, auto: () -> Boolean) {
         if (owner === host) {
             pose.copyInto(current)
-            sampled = true
+            hasPose = true
+            ownerSampled = true
             if (auto() || pending) current.copyInto(center)
             pending = false
         }
