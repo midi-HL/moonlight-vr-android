@@ -4,7 +4,7 @@
 
 反馈素材和原话映射记录在外层 `audit-reset/feedback-review-20261218/review-record.md`。基线 `b572cb67400e60a2b7fc68197aa4edb5049bb160` 的 Actions 50559059795 已通过，AVD 17/17。新增候选针对旧/新反馈视频里的页面交接空屏，复用上次稳定姿态，并让页面在追踪器等待重力期间保持可见。还增加了 JVM 与 AVD 回归，版本为 `12.15.0-vr.20261222` / `121500009`。
 
-首个修复提交 `f3bfc5f4328e26fac61d1a8de1ef5492d1da5cb1` 已推送。Actions `50966813188` 对应 SHA 一致，但完整 JVM 阶段失败，构建后续门禁已跳过。Actions 签名日志下载被当前代理超时阻断。源码自审发现新增 JVM 单测缺少 `assertTrue` 导入，已修复，随下一提交触发新 Actions。不要手动重跑旧 run。所有 Gradle/Android 验证只在 GitHub Actions。不得访问辰星电脑界面或共享模拟器。真实网络串流、双眼头显、实体手柄和实体扫码保持待验收。
+`f3bfc5f4` 对应 Actions `50966813188` 在 JVM 阶段失败，首次日志附件下载曾超时。`ffe4116a41b2987c42f74e9a7454c613df98cb73` 对应 `50969721884`，完整 JVM、lint 和主 APK 编译通过；仪器 APK Kotlin 编译在 `VrPoseSceneRuntimeTest.kt:494-497` 失败，原因是对 `Cloud` 调用 `List<Cloud>` 扩展。现已改为比较质心 x/y，等待随新 SHA 验证。日志证据在外层 `audit-reset/actions-job-157351882672.log`。不要重跑旧 run。所有 Gradle/Android 验证只在 GitHub Actions。不得访问辰星电脑界面或共享模拟器。真实网络串流、双眼头显、实体手柄和实体扫码保持待验收。
 
 ## 当前续跑状态 · 2026-12-22 02:36 +08
 

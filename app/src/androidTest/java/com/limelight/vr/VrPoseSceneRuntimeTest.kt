@@ -491,10 +491,10 @@ class VrPoseSceneRuntimeTest {
 
     private fun assertSameScenePose(expected: Stereo, actual: Stereo, tolerance: Double) {
         for (eye in 0..1) for (color in 0..3) {
-            assertEquals("eye=$eye color=$color centerX", expected.eyes[eye][color].centerX(),
-                actual.eyes[eye][color].centerX(), tolerance)
-            assertEquals("eye=$eye color=$color centerY", expected.eyes[eye][color].centerY(),
-                actual.eyes[eye][color].centerY(), tolerance)
+            assertEquals("eye=$eye color=$color centerX", expected.eyes[eye][color].x,
+                actual.eyes[eye][color].x, tolerance)
+            assertEquals("eye=$eye color=$color centerY", expected.eyes[eye][color].y,
+                actual.eyes[eye][color].y, tolerance)
         }
     }
 
