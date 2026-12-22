@@ -38,4 +38,23 @@ class VrWorldCenterTest {
         world.frame(settings, turned, out) { false }
         assertArrayEquals(reclined, out, 0f)
     }
+
+    @Test fun handoffSeedsTheLastStablePoseAndCenterBeforeTheNewRendererSettles() {
+        world.activate(home)
+        world.frame(home, upright, out) { true }
+        world.frame(home, reclined, out) { false }
+        world.deactivate(home)
+        world.activate(settings)
+
+        val pose = FloatArray(4)
+        val center = FloatArray(4)
+        assertTrue(world.seedPose(settings, pose, center))
+        assertArrayEquals(reclined, pose, 0f)
+        assertArrayEquals(upright, center, 0f)
+
+        world.frame(settings, turned, out) { false }
+        assertTrue(world.seedPose(settings, pose, center))
+        assertArrayEquals(turned, pose, 0f)
+        assertArrayEquals(upright, center, 0f)
+    }
 }

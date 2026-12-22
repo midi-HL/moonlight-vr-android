@@ -9,8 +9,14 @@ internal class VrWorldCenter {
     private var pending = false
 
     @Synchronized fun activate(host: Any) {
-        if (owner !== host) sampled = false
         owner = host
+    }
+
+    @Synchronized fun seedPose(host: Any, pose: FloatArray, centerPose: FloatArray): Boolean {
+        if (owner !== host || !sampled) return false
+        current.copyInto(pose)
+        center.copyInto(centerPose)
+        return true
     }
 
     @Synchronized fun deactivate(host: Any) {

@@ -206,11 +206,11 @@ class VrTheaterRenderer(
     private val nextHeadQuaternion = FloatArray(4)
     private val centerQuaternion = FloatArray(4).also { it[3] = 1f }
     private var worldCenter: VrWorldCenter? = null
-    private var waitingSince = -1L
-    private var waitingForPose = false
+    private var hasPoseAnchor = false
 
     internal fun shareCenter(center: VrWorldCenter) {
         worldCenter = center
+        hasPoseAnchor = center.seedPose(this, headQuaternion, centerQuaternion)
     }
     private val relativeQuaternionScratch = FloatArray(4)
     private var hasHeadPose = false
@@ -351,24 +351,20 @@ class VrTheaterRenderer(
         val w = nextHeadQuaternion[3]
         val normSquared = x * x + y * y + z * z + w * w
         val basis = displayBasis()
-        val now = SystemClock.uptimeMillis()
-        val basisReadyNow = poseStartup.update(nextHeadQuaternion, now,
+        val basisReadyNow = poseStartup.update(nextHeadQuaternion, SystemClock.uptimeMillis(),
             trackerHasGravity(headTransform.headView, basis), basis)
-        if (poseStartup.ready) waitingSince = -1L else if (waitingSince < 0L) waitingSince = now
-        // Do not flash an identity view while the new window waits for gravity. Keep a
-        // bounded fallback for devices without a working accelerometer.
-        waitingForPose = worldCenter != null && waitingSince >= 0L && now - waitingSince < 1500L
         if (!poseStartup.ready) hasHeadPose = false
-        if (normSquared.isFinite() && normSquared > 1e-8f) {
+        if (normSquared.isFinite() && normSquared > 1e-8f && poseStartup.ready) {
             nextHeadQuaternion.copyInto(headQuaternion)
-            hasHeadPose = poseStartup.ready
+            hasHeadPose = true
+            hasPoseAnchor = true
             val shared = worldCenter
             if (shared != null) {
-                if (hasHeadPose) shared.frame(this, headQuaternion, centerQuaternion, consumeAutomaticRecenter)
+                shared.frame(this, headQuaternion, centerQuaternion, consumeAutomaticRecenter)
                 return
             }
-            val automaticRecenterReady = hasHeadPose && basisReadyNow && consumeAutomaticRecenter()
-            if (hasHeadPose && (recenterPending || automaticRecenterReady)) recenter()
+            val automaticRecenterReady = basisReadyNow && consumeAutomaticRecenter()
+            if (recenterPending || automaticRecenterReady) recenter()
         }
     }
 
@@ -431,8 +427,7 @@ class VrTheaterRenderer(
 
     internal fun drawView(eyeFromHead: FloatArray, projection: FloatArray) {
         val s = frameSettings
-        if (s.headTrackingEnabled && waitingForPose) return
-        val tracking = s.headTrackingEnabled && hasHeadPose
+        val tracking = s.headTrackingEnabled && hasPoseAnchor
         if (s.screenScale != lastScale || s.screenDistanceMeters != lastDistance ||
             s.curvature != lastCurvature || s.verticalFlip != lastVerticalFlip ||
             ((framePanelOpen || frameDockVisible) && tracking != lastTracking)) meshDirty = true

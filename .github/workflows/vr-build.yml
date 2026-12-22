@@ -367,7 +367,7 @@ jobs:
           timeout 90 adb install -t tests/*.apk
           adb_limited shell pm grant "$package" android.permission.CAMERA
           passed=1
-          for suite in VrPageSceneRuntimeTest VrPanelFrameRuntimeTest VrStreamToolsRuntimeTest VrStreamPageRuntimeTest VrPoseStartupRuntimeTest#pendingManualCenterConsumesTheAutomaticEpochAtTheSameStablePose VrWebPageProjectionTest VrMonoStreamTest VrSingleEyeJourneyTest; do
+          for suite in VrPageSceneRuntimeTest VrPanelFrameRuntimeTest VrStreamToolsRuntimeTest VrStreamPageRuntimeTest VrPoseStartupRuntimeTest#pendingManualCenterConsumesTheAutomaticEpochAtTheSameStablePose VrWebPageProjectionTest VrPoseSceneRuntimeTest#handoffKeepsSceneVisibleWhileNewTrackerWaitsForGravity VrMonoStreamTest VrSingleEyeJourneyTest; do
             echo "Running $suite"
             count=1
             if [[ "$suite" == VrPageSceneRuntimeTest ]]; then count=4; fi

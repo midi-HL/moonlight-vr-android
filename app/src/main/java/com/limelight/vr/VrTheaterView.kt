@@ -40,8 +40,8 @@ class VrTheaterView(context: Context, private val decor: View, private val isVid
         @Suppress("DEPRECATION")
         val trackerDisplay = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
         renderer.configureTrackerReadiness(trackerReadiness::matches, { trackerDisplay.rotation })
-        renderer.shareCenter(worldCenter)
         worldCenter.activate(renderer)
+        renderer.shareCenter(worldCenter)
         setRenderer(renderer)
         setKeepScreenOn(true)
         setStereoRenderMode(!VrSession.settings.singleEyeTestMode)
