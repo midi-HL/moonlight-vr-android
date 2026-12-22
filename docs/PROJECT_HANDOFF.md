@@ -1,6 +1,16 @@
 # Moonlight VR 需求、缺陷与长期交接基线
 
+## 2026-12-22 15:29 +08 · 修复码率弹窗遮挡和截图误判
+
+`284b3d77bf64720a8922313e4e7bdac2778bd96f` 的 [Actions 50993803582](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50993803582) 构建、单测、lint 和签名检查通过，隔离 AVD 通过 17/18。六张 GLES 帧验证左右眼在交接时保持原位置。单眼导航在 05-add-choice 误判空白，尚未走到扫码和关于。
+
+两轮截图中，04c 和 04d 均有原生码率弹窗挡住投影。调整 SeekBarPreferenceDialogFragment 的注册顺序，在 Android 显示前隐藏原生窗口。对已添加但尚未附着的窗口也同步透明度和背景变暗参数。离屏姿态测试直接传入本帧设置，避免在 x86 AVD 上改写环境偏好。
+
+单眼导航改验幕布中央的主题面板和文字或强调色，另查码率窗透明度、背景变暗和带小数点的四列数字键盘。相机继续单独检查取景区细节。离线对照两轮共 21 张非相机导航帧，17 张有效图通过，4 张遮挡图拒绝。两张模拟空背景和八张纯色对照均拒绝。下一步只跟踪新修复提交的自动构建和隔离 AVD，检查 04c、04d、05 和 10-about 实帧。
+
 ## 2026-12-22 14:47 +08 · 切页回中与隔离渲染回归
+
+已推送到 `vr-target/vr/reset-20261216`。本次执行结果见 15:29 记录。
 
 [Actions 50987406308](https://github.com/midi-HL/moonlight-vr-android/actions/runs/50987406308) 对应 `9c9e0816c15728d36e76a9878ebc5b3f2b937bcc`。构建、签名检查成功。隔离 Android 11 AVD 的原 17 项通过，新姿态交接用例只记录了启动，150 秒超时。06:25:23 UTC 记录 launch test activity，直到 06:27:52 终止前没有 landscape ready。失败帧显示搜索主机，视图树仍有 HostSearchRadarView，没有 PoseScene。去掉首次启动对话框后仍然卡在测试宿主，尚未进入姿态比较。
 

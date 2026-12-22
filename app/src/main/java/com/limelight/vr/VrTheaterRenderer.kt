@@ -319,9 +319,9 @@ class VrTheaterRenderer(
 
     override fun onNewFrame(headTransform: HeadTransform) = beginFrame(headTransform)
 
-    internal fun beginFrame(headTransform: HeadTransform?) {
+    internal fun beginFrame(headTransform: HeadTransform?, settings: VrSettings = VrSession.settings) {
         // Both eyes and final composition must use one settings snapshot.
-        frameSettings = VrSession.settings
+        frameSettings = settings
         val panelSnapshot = VrSession.panelSnapshot
         if (frameTool != panelSnapshot.tool || framePanelOpen != panelSnapshot.open) {
             toolLayout = null

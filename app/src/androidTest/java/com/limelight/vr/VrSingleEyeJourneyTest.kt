@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -11,6 +12,7 @@ import android.view.MotionEvent
 import com.limelight.preferences.PreferenceConfiguration
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.preference.PreferenceManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +25,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
 
 /** Real activity callbacks, GL output, a simulated controller and an emulated back camera. */
 @RunWith(AndroidJUnit4::class)
@@ -92,13 +95,40 @@ class VrSingleEyeJourneyTest {
         for (y in image.height * 36 / 100 until image.height * 64 / 100 step 3) {
             for (x in image.width * 44 / 100 until image.width * 56 / 100 step 3) {
                 val pixel = image.getPixel(x, y)
-                val r = android.graphics.Color.red(pixel)
-                val g = android.graphics.Color.green(pixel)
-                val b = android.graphics.Color.blue(pixel)
+                val r = Color.red(pixel)
+                val g = Color.green(pixel)
+                val b = Color.blue(pixel)
                 if (maxOf(r, g, b) - minOf(r, g, b) <= 3) shades += r
             }
         }
         return shades.size >= 16 && shades.max() - shades.min() >= 32
+    }
+
+    private fun assertProjectedPanel(name: String, image: Bitmap) {
+        lateinit var palette: VrPalette
+        inst.runOnMainSync { palette = VrPalette(checkNotNull(VrSession.focusedActivityForTest())) }
+        val surfaces = intArrayOf(palette.surface, palette.raised, palette.selected)
+        val foreground = intArrayOf(palette.text, palette.secondary, palette.accent)
+        fun near(pixel: Int, reference: Int, tolerance: Int) =
+            abs(Color.red(pixel) - Color.red(reference)) <= tolerance &&
+                abs(Color.green(pixel) - Color.green(reference)) <= tolerance &&
+                abs(Color.blue(pixel) - Color.blue(reference)) <= tolerance
+
+        var samples = 0
+        var surfaceCount = 0
+        var inkCount = 0
+        for (y in image.height / 5 until image.height * 65 / 100 step 4) {
+            for (x in image.width / 4 until image.width * 3 / 4 step 4) {
+                val pixel = image.getPixel(x, y)
+                samples++
+                if (surfaces.any { near(pixel, it, 8) }) surfaceCount++
+                else if (foreground.any { near(pixel, it, 22) }) inkCount++
+            }
+        }
+        val counts = "surface=$surfaceCount ink=$inkCount samples=$samples"
+        android.util.Log.i("VrJourney", "$name $counts")
+        assertTrue("Missing or obscured VR panel at $name ($counts)",
+            surfaceCount > samples / 4 && inkCount > samples / 250)
     }
 
     private fun photo(name: String) {
@@ -107,11 +137,12 @@ class VrSingleEyeJourneyTest {
         try {
             val dir = File(context.filesDir, "vr-screens").apply { mkdirs() }
             File(dir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            if (name == "08-camera") assertTrue("No camera detail in GL output", hasCameraDetail(image))
             assertTrue("Expected landscape", image.width > image.height)
-            val colors = mutableSetOf<Int>()
-            for (x in 0 until image.width step 20) for (y in 0 until image.height step 20) colors += image.getPixel(x,y)
-            assertTrue("Blank GL image at $name", colors.size > 24)
+            if (name == "08-camera") {
+                assertTrue("No camera detail in GL output", hasCameraDetail(image))
+            } else {
+                assertProjectedPanel(name, image)
+            }
         } finally { image.recycle() }
     }
 
@@ -211,7 +242,21 @@ class VrSingleEyeJourneyTest {
                 sheet?.content?.invoke()?.keys?.containsAll(listOf("vr-value", "vr-recommend", "vr-save", "vr-cancel")) == true
             }
             photo("04c-bitrate")
+            inst.runOnMainSync {
+                val attrs = checkNotNull(topDialog()).layoutParams as WindowManager.LayoutParams
+                assertTrue("Native bitrate window must stay hidden and receive input",
+                    attrs.alpha > 0f && attrs.alpha < .001f)
+                assertEquals(0f, attrs.dimAmount, .001f)
+            }
             key(VrKeys.BUTTON_A)
+            waitUntil("decimal keyboard in the projected bitrate dialog") {
+                val root = topDialog() ?: return@waitUntil false
+                val host = checkNotNull(VrSession.focusedActivityForTest())
+                val scene = checkNotNull(monoView(host.window.decorView)).scene
+                val page = scene.actions.content(root, modal = true)
+                page.input && page.keyboardColumns == 4 &&
+                    page.cards.any { it.key == "ime-number-decimal" && it.enabled }
+            }
             photo("04d-decimal")
             key(VrKeys.BUTTON_B)
             key(VrKeys.BUTTON_B)

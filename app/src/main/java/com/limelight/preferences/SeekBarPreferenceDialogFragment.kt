@@ -71,6 +71,7 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
     }
 
     override fun onStart() {
+        dialog?.let { AppDialogStyler.installDismissKeys(it) }
         super.onStart()
         dialog?.window?.setBackgroundDrawableResource(R.drawable.app_dialog_bg_cute)
         tintDialogButtons()
@@ -385,7 +386,6 @@ class SeekBarPreferenceDialogFragment : PreferenceDialogFragmentCompat() {
     private fun tintDialogButtons() {
         val alert = dialog as? AlertDialog ?: return
         AppDialogStyler.tintTitle(alert, requireContext())
-        AppDialogStyler.installDismissKeys(alert)
         val accentColor = UiHelper.accentColor(requireContext())
         listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)
             .forEach { buttonId ->

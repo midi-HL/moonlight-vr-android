@@ -598,7 +598,9 @@ object VrSession : Application.ActivityLifecycleCallbacks {
             if (alpha == null && dim == null) return
             if (alpha != null) attributes.alpha = alpha
             if (dim != null) attributes.dimAmount = dim
-            if (notifyWindow && decor.isAttachedToWindow) window.attributes = attributes
+            if (notifyWindow && (decor.isAttachedToWindow || decor.parent != null)) {
+                window.attributes = attributes
+            }
         } else {
             val attributes = decor.layoutParams as? WindowManager.LayoutParams ?: return
             val alpha = entry.alpha.update(attributes.alpha, hidden)

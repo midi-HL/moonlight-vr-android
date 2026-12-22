@@ -131,23 +131,21 @@ class VrPoseSceneRuntimeTest {
     }
 
     @Test fun handoffKeepsSceneVisibleWhileNewTrackerWaitsForGravity() {
+        val settings = VrSettings.DEFAULT.copy(environmentEnabled = false)
+        instrumentation.runOnMainSync { VrSession.setPanelOpen(false) }
+        verifyOffscreenHandoff(settings)
+        if (!VrSession.hasNativeRuntimeSupport()) return
+
         val original = VrSession.settings
         try {
-            instrumentation.runOnMainSync {
-                VrSession.setPanelOpen(false)
-                VrSession.updateSettings(context, VrSettings.DEFAULT.copy(
-                    headTrackingEnabled = true, headTrackingSensitivity = 1f, environmentEnabled = false))
-            }
-            // The x86 AVD has no native Cardboard runtime. Exercise the same projection
-            // and capture code there, including the very first frame of the new renderer.
-            verifyOffscreenHandoff()
-            if (VrSession.hasNativeRuntimeSupport()) verifyCardboardHandoff()
+            instrumentation.runOnMainSync { VrSession.updateSettings(context, settings) }
+            verifyCardboardHandoff()
         } finally {
             instrumentation.runOnMainSync { VrSession.updateSettings(context, original) }
         }
     }
 
-    private fun verifyOffscreenHandoff() {
+    private fun verifyOffscreenHandoff(settings: VrSettings) {
         val world = VrWorldCenter()
         val center = product(rotation(37f, 0f, 1f, 0f), rotation(11f, 1f, 0f, 0f))
         val moved = product(center, rotation(7f, 1f, 0f, 0f))
@@ -165,7 +163,7 @@ class VrPoseSceneRuntimeTest {
         // of the old surface being mistaken for the first frame of the new one.
         fun frame(renderer: VrTheaterRenderer, transform: HeadTransform, name: String): Stereo {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            renderer.onNewFrame(transform)
+            renderer.beginFrame(transform, settings)
             for (eye in 0..1) {
                 GLES20.glViewport(eye * width / 2, 0, width / 2, height)
                 val eyeFromHead = VrMatrix4.identity()
@@ -222,7 +220,7 @@ class VrPoseSceneRuntimeTest {
             val (centered, lastStable) = scene { renderer ->
                 world.request(renderer)
                 val initial = pose(center)
-                repeat(2) { renderer.onNewFrame(initial) }
+                repeat(2) { renderer.beginFrame(initial, settings) }
                 SystemClock.sleep(120L) // Three samples spanning the real startup gate's 100 ms.
                 val before = frame(renderer, initial, "center")
                 assertEquals(1, liveFrames)
@@ -244,7 +242,7 @@ class VrPoseSceneRuntimeTest {
                 assertEquals("Pre-gravity poses cannot update the shared center", samples, liveFrames)
                 gravity = true
                 val resumed = pose(moved)
-                repeat(2) { renderer.onNewFrame(resumed) }
+                repeat(2) { renderer.beginFrame(resumed, settings) }
                 SystemClock.sleep(120L)
                 val stable = frame(renderer, resumed, "stable")
                 assertEquals("The new tracker became active", samples + 1, liveFrames)
