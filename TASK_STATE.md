@@ -1,14 +1,14 @@
 # 当前任务状态
 
-## 2026-12-22 · 隔离 AVD 首次启动对话框干扰
+## 2026-12-22 · instrument compile follow-up
 
-恢复后确认旧软件阶段 `b572cb67400e60a2b7fc68197aa4edb5049bb160` / Actions `50559059795` / AVD 17/17 已完成且未重跑。姿态交接修复及两项测试编译更正均已推送，当前提交为 `99285a98e23e9579d183b7690b467e55fd9328da`。
+旧软件阶段 `b572cb67400e60a2b7fc68197aa4edb5049bb160` / Actions `50559059795` / AVD 17/17 已完成，未重跑。当前前一提交 `d17334d289409811d003de945930b643197d6056` 已推送至 `vr-target/vr/reset-20261216`，对应 Actions `50983271106`。
 
-14 项用户反馈素材已全部逐张查看。明确缺陷是页面/Activity 交接时等待追踪器重力校准导致页面短暂消失。修复跨 renderer 保留姿态种子并在等待时继续绘制页面。
+Handoff 测试已修复一个确定的等待逻辑死等：tracker 等 gravity 时 frame tag 为 -1，启动期 helper 不得等待带 tag 帧。当前候选增设 `renderedFrames`，仅用于启动期真实 GL frame 等待和屏幕采集，稳定 tag 计数继续用于姿态确认。另隔离 PcView 首次运行背景来源对话框，在 Activity 启动、横屏就绪和关闭路径检查/还原偏好。
 
-`50966813188` 的 JVM 失败是新增测试漏 `assertTrue` 导入。`50969721884` 的完整 JVM、lint 和主 APK 编译通过，但仪器 APK 中质心扩展 receiver 类型错误，已修为比较 `Cloud.x/y`。`50973447757` 对应当前 SHA，完整构建与签名步骤通过。原有 17 项 AVD 测试通过；新增 handoff 用例被 150 秒限时结束，测试未完成。主代码审查发现确定的阻塞：tracker 等待重力期间测试有意将 `drawingTag` 设为 `-1`，但 helper 等待累积两个已带姿态标签的帧，条件不可能成立。现增设不依赖标签的 GL 完成帧计数供启动期使用，标签计数继续只用于稳定姿态截图校验。上一轮超时后保存的帧还显示 PcView 首次启动的「Pick a background style」对话框，故测试现在临时设置 `BackgroundSource.KEY_DIALOG_SHOWN`、结束时还原，并在横屏就绪后断言不存在已注册的浮层对话框。新修正尚未验证。版本 `12.15.0-vr.20261222` / `121500009`。
+Actions `50983271106` 的完整 JVM、lint、主 APK通过。仪器 APK 编译失败，AVD未运行。日志 `../audit-reset/actions-job-157396201482.log` 显示 `VrPoseSceneRuntimeTest` 新增第二个 companion object，Kotlin 不允许同一类出现两个 companion，导致原有 `rotation/product/inverse` 辅助方法一并 unresolved。已将 tag 常量并入原有 companion，静态差异通过 `git diff --check`。该修正未提交或验证。版本 `12.15.0-vr.20261222` / `121500009`。
 
-`git diff --check` 通过。下一步复审测试状态恢复与日志，然后提交并单次推送，由新 SHA 自动触发 Actions。核对新 AVD 中 handoff 用例以 `OK (1 test)` 结束，检查 `activity-handoff-bootstrap.png`。不得重跑旧 run 或本地构建，不接触辰星电脑或共享模拟器。真实网络串流、双眼头显、实体手柄和实体扫码仍未验收。
+下一步提交此修复并单次推送，新 SHA 自动触发 Actions。要求仪器包编译成功，handoff 用例与 AVD 其余测试完成，检查 `activity-handoff-bootstrap.png`。不得重跑旧 run 或本地构建，不接触辰星电脑或共享模拟器。网络串流、头显、实体手柄和扫码仍待设备验收。
 
 ## 2026-12-22 02:36 +08 · 软件验证完成，等待真实设备验收
 

@@ -40,7 +40,6 @@ import org.junit.runner.RunWith
 /** Synthetic SDK poses, not sensor injection: production capture/renderer and real stereo GL output. */
 @RunWith(AndroidJUnit4::class)
 class VrPoseSceneRuntimeTest {
-    companion object { private const val HANDOFF_TAG = "VrPoseHandoffTest" }
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
@@ -595,6 +594,7 @@ class VrPoseSceneRuntimeTest {
     }
 
     private companion object {
+        const val HANDOFF_TAG = "VrPoseHandoffTest"
         fun rotation(degrees: Float, x: Float, y: Float, z: Float): FloatArray =
             FloatArray(16).also { Matrix.setRotateM(it, 0, degrees, x, y, z) }
         fun product(lhs: FloatArray, rhs: FloatArray): FloatArray =
