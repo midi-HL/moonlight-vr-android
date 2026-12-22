@@ -11,10 +11,12 @@ import android.graphics.Paint
 import android.opengl.GLES20
 import android.opengl.Matrix
 import android.os.SystemClock
+import android.util.Log
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.preference.PreferenceManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,6 +24,7 @@ import com.google.cardboard.sdk.CardboardView
 import com.google.cardboard.sdk.HeadTransform
 import com.google.cardboard.sdk.Viewport
 import com.limelight.PcView
+import com.limelight.preferences.BackgroundSource
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,6 +40,7 @@ import org.junit.runner.RunWith
 /** Synthetic SDK poses, not sensor injection: production capture/renderer and real stereo GL output. */
 @RunWith(AndroidJUnit4::class)
 class VrPoseSceneRuntimeTest {
+    companion object { private const val HANDOFF_TAG = "VrPoseHandoffTest" }
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
@@ -130,9 +134,27 @@ class VrPoseSceneRuntimeTest {
 
     @Test fun handoffKeepsSceneVisibleWhileNewTrackerWaitsForGravity() {
         val original = VrSession.settings
-        instrumentation.runOnMainSync { VrSession.setEnabled(context, false) }
-        val scenario = ActivityScenario.launch<PcView>(Intent(context, PcView::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val hadBackgroundDialogFlag = preferences.contains(BackgroundSource.KEY_DIALOG_SHOWN)
+        val originalBackgroundDialogFlag = preferences.getBoolean(BackgroundSource.KEY_DIALOG_SHOWN, false)
+        fun restoreBackgroundDialogFlag() {
+            preferences.edit().apply {
+                if (hadBackgroundDialogFlag) putBoolean(BackgroundSource.KEY_DIALOG_SHOWN,
+                    originalBackgroundDialogFlag)
+                else remove(BackgroundSource.KEY_DIALOG_SHOWN)
+            }.commit()
+        }
+        val scenario = try {
+            assertTrue("The test must persistently isolate first-run UI before launching PcView",
+                preferences.edit().putBoolean(BackgroundSource.KEY_DIALOG_SHOWN, true).commit())
+            instrumentation.runOnMainSync { VrSession.setEnabled(context, false) }
+            Log.i(HANDOFF_TAG, "launch test activity")
+            ActivityScenario.launch<PcView>(Intent(context, PcView::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (failure: Throwable) {
+            restoreBackgroundDialogFlag()
+            throw failure
+        }
         val world = VrWorldCenter()
         var first: PoseScene? = null
         var next: PoseScene? = null
@@ -144,6 +166,8 @@ class VrPoseSceneRuntimeTest {
             scenario.onActivity { activity ->
                 originalOrientation = activity.requestedOrientation
                 originalVisibility = activity.window.decorView.systemUiVisibility
+                assertTrue("The first-run background prompt is isolated from the handoff fixture",
+                    preferences.getBoolean(BackgroundSource.KEY_DIALOG_SHOWN, false))
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             }
             await("Landscape window did not settle for tracker handoff") {
@@ -152,6 +176,11 @@ class VrPoseSceneRuntimeTest {
                     Configuration.ORIENTATION_LANDSCAPE && it.window.decorView.width > it.window.decorView.height }
                 ready
             }
+            scenario.onActivity { activity ->
+                assertTrue("A first-run or stale dialog must not cover the synthetic scene",
+                    VrSession.activeDialogDecors(activity.window.decorView).isEmpty())
+            }
+            Log.i(HANDOFF_TAG, "landscape ready")
             scenario.onActivity { activity ->
                 val content = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK) }
                 val contentMarker = Marker(activity)
@@ -164,14 +193,17 @@ class VrPoseSceneRuntimeTest {
                 root = content
                 activity.setContentView(content)
             }
+            Log.i(HANDOFF_TAG, "first renderer attached")
 
             val physical = product(rotation(37f, 0f, 1f, 0f), rotation(11f, 1f, 0f, 0f))
             val firstScene = requireNotNull(first)
             val firstTag = firstScene.setPhysicalPose(physical, recenter = true)
             val before = awaitFrame(firstScene, firstTag, "handoff-before.png") { it.upright() }
+            Log.i(HANDOFF_TAG, "first pose captured")
             val movedPhysical = product(physical, rotation(7f, 1f, 0f, 0f))
             val movedTag = firstScene.setPhysicalPose(movedPhysical, recenter = false)
             val lastStable = awaitFrame(firstScene, movedTag, "handoff-last-stable.png") { it.upright() }
+            Log.i(HANDOFF_TAG, "last stable pose captured")
             assertTrue("The synthetic head movement must change the captured view",
                 kotlin.math.abs(before.eyes[0].centerY() - lastStable.eyes[0].centerY()) > 2.0)
 
@@ -183,19 +215,23 @@ class VrPoseSceneRuntimeTest {
                 root?.addView(scene, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT))
             }
+            Log.i(HANDOFF_TAG, "new renderer attached")
             val nextScene = requireNotNull(next)
             nextScene.setPhysicalPose(movedPhysical, recenter = false)
             awaitRendererFrames(nextScene, minimum = 2)
+            Log.i(HANDOFF_TAG, "new renderer drew while tracker waits")
             val bootstrap = awaitVisibleScene(nextScene, timeoutMs = 1_300L)
             try {
                 assertSameScenePose(lastStable, bootstrap.stereo, 18.0)
                 saveVrScreen(bootstrap.bitmap, "activity-handoff-bootstrap.png")
             } finally { bootstrap.bitmap.recycle() }
+            Log.i(HANDOFF_TAG, "handoff frame continuity captured")
 
             nextScene.setTrackerHasGravity(true)
             val stableTag = nextScene.setPhysicalPose(movedPhysical, recenter = false)
             val stable = awaitFrame(nextScene, stableTag, "handoff-after-bootstrap.png") { it.upright() }
             assertSameScenePose(bootstrap.stereo, stable, 24.0)
+            Log.i(HANDOFF_TAG, "new tracker pose became stable")
         } finally {
             try {
                 scenario.onActivity { activity ->
@@ -205,7 +241,11 @@ class VrPoseSceneRuntimeTest {
                     activity.requestedOrientation = originalOrientation
                     VrSession.updateSettings(activity, original)
                 }
-            } finally { scenario.close() }
+            } finally {
+                try { scenario.close() } finally {
+                    restoreBackgroundDialogFlag()
+                }
+            }
         }
     }
 
@@ -245,6 +285,7 @@ class VrPoseSceneRuntimeTest {
         private val nextTag = AtomicInteger()
         private val pose = AtomicReference(Pose(0, rotation(0f, 1f, 0f, 0f), false))
         val firstPendingPoseMs = AtomicLong(0L)
+        val renderedFrames = AtomicInteger()
         val completedTag = AtomicInteger(-1)
         val completedTagFrames = AtomicInteger()
         val tagArea = AtomicReference<TagArea?>()
@@ -287,6 +328,7 @@ class VrPoseSceneRuntimeTest {
                 override fun onFinishFrame(viewport: Viewport) {
                     renderer.onFinishFrame(viewport)
                     drawVisibleTag(viewport)
+                    renderedFrames.incrementAndGet()
                     if (completedTag.getAndSet(drawingTag) == drawingTag) completedTagFrames.incrementAndGet()
                     else completedTagFrames.set(1)
                 }
@@ -454,10 +496,11 @@ class VrPoseSceneRuntimeTest {
     private fun awaitRendererFrames(scene: PoseScene, minimum: Int) {
         val deadline = SystemClock.uptimeMillis() + 10_000L
         while (SystemClock.uptimeMillis() < deadline) {
-            if (scene.completedTagFrames.get() >= minimum) return
+            if (scene.renderedFrames.get() >= minimum) return
             SystemClock.sleep(25L)
         }
-        fail("New renderer did not draw the fallback environment before sensor gravity was available")
+        fail("New renderer did not complete $minimum frames while sensor gravity was unavailable. " +
+            "frames=${scene.renderedFrames.get()} pendingAt=${scene.firstPendingPoseMs.get()}")
     }
 
     private fun awaitVisibleScene(scene: PoseScene, timeoutMs: Long): CapturedScene {
@@ -470,7 +513,7 @@ class VrPoseSceneRuntimeTest {
         val deadline = pendingPoseMs + timeoutMs
         var lastStats: Stereo? = null
         while (SystemClock.uptimeMillis() < deadline) {
-            if (scene.completedTagFrames.get() >= 2) {
+            if (scene.renderedFrames.get() >= 2) {
                 instrumentation.uiAutomation.takeScreenshot()?.let { captured ->
                     val bitmap = captured.copy(Bitmap.Config.ARGB_8888, false)
                     captured.recycle()
@@ -486,7 +529,7 @@ class VrPoseSceneRuntimeTest {
         }
         throw AssertionError("The previous single-eye scene must stay visible while the new " +
             "tracker waits for gravity. last=$lastStats " +
-            "rendererFrames=${scene.completedTagFrames.get()}")
+            "rendererFrames=${scene.renderedFrames.get()}")
     }
 
     private fun assertSameScenePose(expected: Stereo, actual: Stereo, tolerance: Double) {

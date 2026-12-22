@@ -1,14 +1,14 @@
 # 当前任务状态
 
-## 2026-12-22 12:35 +08 · 修正仪器测试质心断言
+## 2026-12-22 · 隔离 AVD 首次启动对话框干扰
 
-恢复后核对确认旧软件阶段基线为 `b572cb67400e60a2b7fc68197aa4edb5049bb160`。姿态交接修复提交 `f3bfc5f4328e26fac61d1a8de1ef5492d1da5cb1` 和 JVM 导入修复提交 `ffe4116a41b2987c42f74e9a7454c613df98cb73` 已推送至 `vr-target/vr/reset-20261216`。旧 Actions `50559059795` 已成功、隔离 AVD 17/17，不重跑。
+恢复后确认旧软件阶段 `b572cb67400e60a2b7fc68197aa4edb5049bb160` / Actions `50559059795` / AVD 17/17 已完成且未重跑。姿态交接修复及两项测试编译更正均已推送，当前提交为 `99285a98e23e9579d183b7690b467e55fd9328da`。
 
 14 项用户反馈素材已全部逐张查看。明确缺陷是页面/Activity 交接时等待追踪器重力校准导致页面短暂消失。修复跨 renderer 保留姿态种子并在等待时继续绘制页面。
 
-`50966813188` 的 JVM 失败已定位为新 JVM 测试漏 `assertTrue` 导入。`50969721884` 中完整 JVM、lint 和主 APK 编译通过，但仪器 APK 在 Kotlin 编译阶段失败。日志 `../audit-reset/actions-job-157351882672.log` 显示 `VrPoseSceneRuntimeTest.kt:494-497` 对单个 `Cloud` 调用了只定义在 `List<Cloud>` 上的 `centerX()` / `centerY()` 扩展。现改为直接比较其质心 `x`、`y`。该修复尚未提交和验证。版本 `12.15.0-vr.20261222` / `121500009`。
+`50966813188` 的 JVM 失败是新增测试漏 `assertTrue` 导入。`50969721884` 的完整 JVM、lint 和主 APK 编译通过，但仪器 APK 中质心扩展 receiver 类型错误，已修为比较 `Cloud.x/y`。`50973447757` 对应当前 SHA，完整构建与签名步骤通过。原有 17 项 AVD 测试通过；新增 handoff 用例被 150 秒限时结束，测试未完成。主代码审查发现确定的阻塞：tracker 等待重力期间测试有意将 `drawingTag` 设为 `-1`，但 helper 等待累积两个已带姿态标签的帧，条件不可能成立。现增设不依赖标签的 GL 完成帧计数供启动期使用，标签计数继续只用于稳定姿态截图校验。上一轮超时后保存的帧还显示 PcView 首次启动的「Pick a background style」对话框，故测试现在临时设置 `BackgroundSource.KEY_DIALOG_SHOWN`、结束时还原，并在横屏就绪后断言不存在已注册的浮层对话框。新修正尚未验证。版本 `12.15.0-vr.20261222` / `121500009`。
 
-已完成聚焦复审，`git diff --check` 通过。下一步提交仪器断言修正并单次推送，新 SHA 自动触发 Actions。跟踪 JVM、lint、两包编译/签名和隔离 AVD，检查 handoff 用例及 `activity-handoff-bootstrap.png`。禁止本地构建和重跑旧 run。真实网络串流、双眼头显、实体手柄和实体扫码仍未验收。
+`git diff --check` 通过。下一步复审测试状态恢复与日志，然后提交并单次推送，由新 SHA 自动触发 Actions。核对新 AVD 中 handoff 用例以 `OK (1 test)` 结束，检查 `activity-handoff-bootstrap.png`。不得重跑旧 run 或本地构建，不接触辰星电脑或共享模拟器。真实网络串流、双眼头显、实体手柄和实体扫码仍未验收。
 
 ## 2026-12-22 02:36 +08 · 软件验证完成，等待真实设备验收
 
