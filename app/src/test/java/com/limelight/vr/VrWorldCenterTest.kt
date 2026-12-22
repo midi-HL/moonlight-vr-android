@@ -1,6 +1,7 @@
 package com.limelight.vr
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VrWorldCenterTest {
